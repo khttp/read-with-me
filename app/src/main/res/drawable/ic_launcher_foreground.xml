@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Two readers peeking above the book -->
+    <path
+        android:fillColor="#E6B35A"
+        android:pathData="M36,23a4.5,4.5 0,1 0,9 0a4.5,4.5 0,1 0,-9 0M63,23a4.5,4.5 0,1 0,9 0a4.5,4.5 0,1 0,-9 0" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,35c1.3,-6.3 6.2,-9.5 11.5,-9.5S50.7,28.7 52,35M56,35c1.3,-6.3 6.2,-9.5 11.5,-9.5S78.7,28.7 80,35"
+        android:strokeColor="#E6B35A"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+
+    <!-- Open book -->
+    <path
+        android:fillColor="#F4F0E5"
+        android:pathData="M18,37c11,-5.5 23,-5.2 36,1v42c-13,-6.3 -25,-6.5 -36,-1z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,38c13,-6.2 25,-6.5 36,-1v42c-11,-5.5 -23,-5.3 -36,1z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M27,47c7,-2.3 14,-1.8 20,0.8M27,57c7,-2.3 14,-1.8 20,0.8M61,47c6,-2.6 13,-3.1 20,-0.8M61,57c6,-2.6 13,-3.1 20,-0.8"
+        android:strokeColor="#9BB8B6"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+    <path
+        android:fillColor="#E6B35A"
+        android:pathData="M65,38h8v20l-4,-3.2L65,58z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,38v43"
+        android:strokeColor="#123B46"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+</vector>
