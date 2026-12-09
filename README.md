@@ -35,18 +35,22 @@ Open the project in Android Studio and allow Gradle to sync. Install Android SDK
 From the project root:
 
 ```bash
-./gradlew :app:assembleDebug
+./scripts/build-debug-apk.sh
 ```
 
 The generated APK is:
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+dist/CollaborativeReading-v01.apk
 ```
 
-[Download the current debug APK](app/build/outputs/apk/debug/app-debug.apk).
+[Open the local v01 APK](dist/CollaborativeReading-v01.apk).
+
+[Download Collaborative Reading v01 from GitHub](https://github.com/khttp/read-with-me/releases/download/v01/CollaborativeReading-v01.apk).
 
 This is a debug-signed APK for development and sideloading. It is not a Play Store release package. Its current size is around 59 MB because the app bundles text recognition support.
+
+The GitHub download link will work after the `v01` release and its APK asset are published. Until then, the local file to transfer directly to a phone is `dist/CollaborativeReading-v01.apk`.
 
 ### Install over USB with ADB
 
@@ -67,13 +71,13 @@ The script builds the debug APK and installs it with `adb install -r`.
 
 ### Install on another phone without ADB
 
-Copy `app/build/outputs/apk/debug/app-debug.apk` to the phone using USB file transfer, cloud storage, or another file-sharing method. Open the APK on the phone and allow that file manager or browser to install unknown apps when Android prompts. Then install **Collaborative Reading**.
+Copy `dist/CollaborativeReading-v01.apk` to the phone using USB file transfer, Nearby Share, cloud storage, or another file-sharing method. Open the APK on the phone and allow that file manager or browser to install unknown apps when Android prompts. Then install **Collaborative Reading**.
 
 The APK supports Android 7.0 (API 24) and newer. Android's package installer may reject an update if the existing app was signed with a different key. In that case, uninstall the old copy first; uninstalling removes that installation's local app data.
 
 ## Install script
 
-[`scripts/build-and-install-debug.sh`](scripts/build-and-install-debug.sh) is an executable helper for building and installing to a USB-connected device. The APK itself is the file to transfer for standalone installation.
+[`scripts/build-debug-apk.sh`](scripts/build-debug-apk.sh) is an executable helper that builds and copies the APK into `dist/`. [`scripts/build-and-install-debug.sh`](scripts/build-and-install-debug.sh) builds the same APK and installs it to a USB-connected device. The APK itself is the file to transfer for standalone installation.
 
 ## Learn the app's architecture
 

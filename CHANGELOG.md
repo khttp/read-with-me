@@ -2,7 +2,7 @@
 
 This file summarizes the work completed in the local Android prototype. Dates are grouped by current project milestone rather than by individual chat turn.
 
-## Unreleased — local prototype
+## v01 — local prototype
 
 ### Android app and learning material
 
