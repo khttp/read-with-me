@@ -2,7 +2,7 @@
 
 A local-first Android prototype for reading PDFs in room-based libraries. The project is being built as a learning path through Kotlin, Jetpack Compose, Android storage, Room/SQLite, PDF rendering, and—later—backend synchronization.
 
-> **Current status:** rooms, books, reading progress, comments, and annotations are stored on the device. Authentication, multi-user rooms, cloud PDF storage, and synchronization are planned, not implemented. The room sync button is currently a visual placeholder.
+> **Current status:** rooms, books, reading progress, comments, and annotations are stored on the device. Supabase email authentication and user profiles are implemented as an optional first backend step. Rooms are still device-local; shared rooms, cloud PDF storage, and synchronization are not implemented. The room sync button is currently a visual placeholder.
 
 ## What works today
 
@@ -12,8 +12,11 @@ A local-first Android prototype for reading PDFs in room-based libraries. The pr
 - Save reading position and zoom for each book. Return to Home and resume the last book from its room.
 - Select PDF text. The reader uses embedded PDF text where supported and on-device Latin text recognition as a fallback.
 - Add page comments or comments anchored to selected text. Anchored comments show a comment icon beside matching text.
-- Draw with a color-selectable pen or translucent highlighter. Undo and redo strokes.
+- Draw with a color-selectable pen or translucent highlighter, erase whole strokes by dragging across them, and undo or redo remaining strokes.
 - Install the debug APK on a connected phone or transfer it to another Android device.
+- Continue as a guest without an account; guest rooms, comments, annotations, and progress stay on that phone.
+- Switch between light and dark appearance; the preference is remembered across launches.
+- Zoom the PDF and pan horizontally with page positions synchronized across the whole document.
 
 PDFs are opened from a persisted Android document URI; the app does not upload or copy them to a server. Room data, comments, progress, and strokes are local to this installation.
 
@@ -24,7 +27,19 @@ PDFs are opened from a persisted Android document URI; the app does not upload o
 - ML Kit Text Recognition for selectable text fallback
 - Room/SQLite with explicit schema migrations
 - Kotlin Coroutines and `Flow`
+- Supabase Auth and PostgreSQL profiles with row-level security
 - Gradle version catalog (`gradle/libs.versions.toml`)
+
+## Configure Supabase accounts
+
+The app can run fully offline. To enable account creation and sign-in:
+
+1. Create a Supabase project and copy its project URL and **publishable** key from the project API settings.
+2. Copy `local.properties.example` to `local.properties` (keep the existing `sdk.dir` line if present), then set `supabase.url` and `supabase.publishableKey`. This file is ignored by Git.
+3. In the Supabase SQL editor, run [`database/sql/V1__create_profiles.sql`](database/sql/V1__create_profiles.sql).
+4. Sync Gradle and rebuild the app. New accounts may need to confirm their email before signing in, depending on the project's Auth settings.
+
+Never put a Supabase service-role or secret key in the Android app. Row-level security restricts each authenticated user to their own profile. Signing in does not make existing local rooms shared; shared rooms require server-backed membership and synchronization, which are future work.
 
 The planned shared backend is described in [`requirement.md`](requirement.md). The detailed learning guide is [`docs/STUDY_GUIDE.md`](docs/STUDY_GUIDE.md).
 
@@ -83,6 +98,8 @@ The APK supports Android 7.0 (API 24) and newer. Android's package installer may
 
 ```mermaid
 flowchart LR
+    AuthUI[Account screen] --> Auth[AuthRepository]
+    Auth --> Supabase[Supabase Auth and profiles]
     UI[Compose screens] --> Repo[RoomRepository]
     Repo --> Local[LocalRoomRepository]
     Local --> DAO[Room DAO]
@@ -94,7 +111,7 @@ flowchart LR
 
 Start with [`MainActivity.kt`](app/src/main/java/com/example/CollaporativeReading/MainActivity.kt), then trace [`HomeScreen.kt`](app/src/main/java/com/example/CollaporativeReading/ui/rooms/HomeScreen.kt), [`RoomRepository.kt`](app/src/main/java/com/example/CollaporativeReading/domain/repository/RoomRepository.kt), [`LocalRoomRepository.kt`](app/src/main/java/com/example/CollaporativeReading/data/local/LocalRoomRepository.kt), and [`ReaderDao.kt`](app/src/main/java/com/example/CollaporativeReading/data/local/ReaderDao.kt). The reader and its rendering helpers live under `ui/reader/`.
 
-The app currently uses Room as its only data store. A real shared version still needs authentication, room membership and invitations, secure backend authorization, PDF object storage, and offline synchronization. See [`requirement.md`](requirement.md) for the target behavior and [`CHANGELOG.md`](CHANGELOG.md) for the implementation history so far.
+Supabase currently stores accounts and profiles only. Room remains the source of truth for this installation's books, rooms, comments, annotations, and progress. Shared rooms still need room membership and invitations, secure backend authorization, PDF object storage, and offline synchronization. See [`requirement.md`](requirement.md) for the target behavior and [`CHANGELOG.md`](CHANGELOG.md) for the implementation history so far.
 
 ## Requirements and limitations
 
@@ -103,7 +120,7 @@ The app currently uses Room as its only data store. A real shared version still 
 - Text recognition fallback currently uses the Latin ML Kit model; scanned Arabic text is not recognized by it.
 - Text comment markers are positioned by matching extracted text, so a marker may be missing when extraction does not match the saved quote.
 - Room IDs are local identifiers, not invitations or server-backed room codes.
-- Sync, authentication, shared notes, and cloud uploads are not implemented yet.
+- Room sync, shared notes, and cloud uploads are not implemented yet.
 
 ## License
 

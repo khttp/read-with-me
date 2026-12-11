@@ -14,6 +14,7 @@ internal const val HIGHLIGHT_STROKE_WIDTH_RATIO = 0.035f
 internal const val HIGHLIGHT_YELLOW = 0x66FFE16A
 internal const val HIGHLIGHT_MINT = 0x6656C99A
 internal const val HIGHLIGHT_PINK = 0x66F48FB1
+internal const val ERASER_RADIUS_RATIO = 0.03f
 internal val PEN_COLORS = listOf(
     FREEHAND_STROKE_COLOR,
     0xFF212121.toInt(),
@@ -41,6 +42,39 @@ internal fun decodePoints(serialized: String): List<Offset> =
         val y = coordinates[1].toFloatOrNull() ?: return@mapNotNull null
         Offset(x, y)
     }
+
+internal fun isNearStroke(
+    position: Offset,
+    normalizedPoints: List<Offset>,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    eraserRadiusPx: Float,
+    strokeWidthRatio: Float
+): Boolean {
+    if (normalizedPoints.isEmpty()) return false
+    val points = normalizedPoints.map { Offset(it.x * canvasWidth, it.y * canvasHeight) }
+    val radius = eraserRadiusPx + canvasWidth * strokeWidthRatio / 2f
+    val radiusSquared = radius * radius
+    if (points.size == 1) {
+        val dx = position.x - points.first().x
+        val dy = position.y - points.first().y
+        return dx * dx + dy * dy <= radiusSquared
+    }
+    return points.zipWithNext().any { (start, end) ->
+        val segmentX = end.x - start.x
+        val segmentY = end.y - start.y
+        val segmentLengthSquared = segmentX * segmentX + segmentY * segmentY
+        val projection = if (segmentLengthSquared == 0f) 0f else (
+            ((position.x - start.x) * segmentX + (position.y - start.y) * segmentY) /
+                segmentLengthSquared
+            ).coerceIn(0f, 1f)
+        val nearestX = start.x + projection * segmentX
+        val nearestY = start.y + projection * segmentY
+        val dx = position.x - nearestX
+        val dy = position.y - nearestY
+        dx * dx + dy * dy <= radiusSquared
+    }
+}
 
 internal fun DrawScope.drawFreehandStroke(points: List<Offset>, color: Int, widthRatio: Float) {
     if (points.isEmpty()) return

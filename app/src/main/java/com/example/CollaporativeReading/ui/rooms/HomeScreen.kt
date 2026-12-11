@@ -55,7 +55,9 @@ import androidx.compose.ui.unit.dp
 import com.example.CollaporativeReading.R
 import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.model.ReadingRoom
+import com.example.CollaporativeReading.domain.model.UserProfile
 import com.example.CollaporativeReading.domain.repository.RoomRepository
+import com.example.CollaporativeReading.ui.theme.ThemeToggleButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +67,12 @@ fun HomeScreen(
     repository: RoomRepository,
     lastOpenedBookId: String?,
     lastOpenedDocumentUri: String?,
+    profile: UserProfile? = null,
+    guestMode: Boolean = false,
+    darkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
+    onUpdateDisplayName: (suspend (String) -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null,
     onOpenBook: (ReadingBook) -> Unit
 ) {
     val rooms by remember(repository) { repository.observeRooms() }
@@ -73,6 +81,9 @@ fun HomeScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var roomName by remember { mutableStateOf("") }
     var selectedRoomId by remember { mutableStateOf<String?>(null) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var profileName by remember(profile?.displayName) { mutableStateOf(profile?.displayName.orEmpty()) }
+    var profileError by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = selectedRoomId != null) { selectedRoomId = null }
 
@@ -110,8 +121,34 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                ThemeToggleButton(darkTheme = darkTheme, onToggle = onToggleTheme)
+            }
+            if (guestMode) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Guest mode · saved on this phone",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(Modifier.height(22.dp))
+            if (profile != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Signed in as ${profile.displayName}",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = {
+                        profileName = profile.displayName
+                        profileError = null
+                        showProfileDialog = true
+                    }) { Text("Edit") }
+                    TextButton(onClick = { onSignOut?.invoke() }) { Text("Sign out") }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
             Button(
                 onClick = {
                     roomName = ""
@@ -213,6 +250,43 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showProfileDialog && profile != null) {
+        AlertDialog(
+            onDismissRequest = { showProfileDialog = false },
+            title = { Text("Edit profile") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = profileName,
+                        onValueChange = { profileName = it.take(80) },
+                        label = { Text("Display name") },
+                        singleLine = true
+                    )
+                    profileError?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            onUpdateDisplayName?.invoke(profileName)
+                            showProfileDialog = false
+                        } catch (error: Exception) {
+                            profileError = error.message ?: "Could not update profile."
+                        }
+                    }
+                }, enabled = profileName.isNotBlank()) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileDialog = false }) { Text("Cancel") }
             }
         )
     }

@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -84,6 +85,7 @@ import com.example.CollaporativeReading.data.local.LocalRoomRepository
 import com.example.CollaporativeReading.data.local.PageCommentEntity
 import com.example.CollaporativeReading.data.local.ReaderDatabase
 import com.example.CollaporativeReading.data.local.ReadingSessionEntity
+import com.example.CollaporativeReading.domain.model.UserProfile
 import com.example.CollaporativeReading.domain.repository.RoomRepository
 import com.example.CollaporativeReading.ui.rooms.HomeScreen
 import com.google.mlkit.vision.text.TextRecognition
@@ -104,7 +106,14 @@ import kotlin.math.abs
 
 /** Local-first reader UI for PDF pages, rooms, comments, and annotations. */
 @Composable
-fun PdfReaderScreen() {
+fun PdfReaderScreen(
+    profile: UserProfile? = null,
+    guestMode: Boolean = false,
+    darkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
+    onUpdateDisplayName: (suspend (String) -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val database = remember(context) { ReaderDatabase.getInstance(context) }
     val roomRepository: RoomRepository = remember(database) {
@@ -130,6 +139,7 @@ fun PdfReaderScreen() {
     var commentDialogVisible by remember { mutableStateOf(false) }
     var drawingMode by remember { mutableStateOf(false) }
     var highlighterMode by remember { mutableStateOf(false) }
+    var eraserMode by remember { mutableStateOf(false) }
     var penColor by remember { mutableIntStateOf(FREEHAND_STROKE_COLOR) }
     var highlightColor by remember { mutableIntStateOf(HIGHLIGHT_YELLOW) }
 
@@ -214,6 +224,12 @@ fun PdfReaderScreen() {
                     repository = roomRepository,
                     lastOpenedBookId = lastOpenedBookId,
                     lastOpenedDocumentUri = documentUri,
+                    profile = profile,
+                    guestMode = guestMode,
+                    darkTheme = darkTheme,
+                    onToggleTheme = onToggleTheme,
+                    onUpdateDisplayName = onUpdateDisplayName,
+                    onSignOut = onSignOut,
                     onOpenBook = { book ->
                         scope.launch {
                             val progress = database.readerDao()
@@ -244,6 +260,7 @@ fun PdfReaderScreen() {
                     controlsVisible = controlsVisible,
                     drawingMode = drawingMode,
                     highlighterMode = highlighterMode,
+                    eraserMode = eraserMode,
                     penColor = penColor,
                     highlightColor = highlightColor,
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
@@ -287,14 +304,17 @@ fun PdfReaderScreen() {
                             canUndo = canUndoInk,
                             canRedo = canRedoInk,
                             highlighterMode = highlighterMode,
+                            eraserMode = eraserMode,
                             penColor = penColor,
                             highlightColor = highlightColor,
-                            onSelectPen = { highlighterMode = false },
-                            onSelectHighlighter = { highlighterMode = true },
+                            onSelectPen = { highlighterMode = false; eraserMode = false },
+                            onSelectHighlighter = { highlighterMode = true; eraserMode = false },
+                            onSelectEraser = { eraserMode = true },
                             onPenColor = { penColor = it },
                             onHighlightColor = { highlightColor = it },
                             onOpenHome = {
                                 drawingMode = false
+                                eraserMode = false
                                 showHome = true
                             },
                             onUndo = {
@@ -317,7 +337,7 @@ fun PdfReaderScreen() {
                                     }
                                 }
                             },
-                            onDone = { drawingMode = false }
+                            onDone = { drawingMode = false; eraserMode = false }
                         )
                     } else {
                         ReaderToolbar(
@@ -337,6 +357,7 @@ fun PdfReaderScreen() {
                             },
                             onToggleDrawing = {
                                 highlighterMode = false
+                                eraserMode = false
                                 drawingMode = true
                             },
                             zoom = zoom,
@@ -487,10 +508,12 @@ private fun DrawingToolbar(
     canUndo: Boolean,
     canRedo: Boolean,
     highlighterMode: Boolean,
+    eraserMode: Boolean,
     penColor: Int,
     highlightColor: Int,
     onSelectPen: () -> Unit,
     onSelectHighlighter: () -> Unit,
+    onSelectEraser: () -> Unit,
     onPenColor: (Int) -> Unit,
     onHighlightColor: (Int) -> Unit,
     onOpenHome: () -> Unit,
@@ -537,18 +560,31 @@ private fun DrawingToolbar(
             TextButton(onClick = onSelectPen) {
                 Text(
                     "Pen",
-                    color = if (highlighterMode) MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (highlighterMode || eraserMode) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.primary
                 )
             }
             TextButton(onClick = onSelectHighlighter) {
                 Text(
                     "Marker",
-                    color = if (highlighterMode) MaterialTheme.colorScheme.primary
+                    color = if (highlighterMode && !eraserMode) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (highlighterMode) {
+            IconButton(
+                onClick = onSelectEraser,
+                modifier = Modifier.semantics {
+                    contentDescription = "Erase pen or highlighter strokes"
+                }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_eraser),
+                    contentDescription = null,
+                    tint = if (eraserMode) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (highlighterMode && !eraserMode) {
                 HIGHLIGHT_COLORS.forEach { color ->
                     Surface(
                         modifier = Modifier.padding(horizontal = 3.dp).size(28.dp)
@@ -562,7 +598,7 @@ private fun DrawingToolbar(
                         )
                     ) {}
                 }
-            } else {
+            } else if (!eraserMode) {
                 PEN_COLORS.forEachIndexed { index, color ->
                     Surface(
                         modifier = Modifier.padding(horizontal = 3.dp).size(28.dp)
@@ -692,6 +728,7 @@ private fun PdfDocument(
     controlsVisible: Boolean,
     drawingMode: Boolean,
     highlighterMode: Boolean,
+    eraserMode: Boolean,
     penColor: Int,
     highlightColor: Int,
     modifier: Modifier,
@@ -715,6 +752,7 @@ private fun PdfDocument(
     var selectedQuotePage by remember(uri) { mutableIntStateOf(-1) }
     var clearSelection by remember(uri) { mutableStateOf<(() -> Unit)?>(null) }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = requestedPage)
+    val horizontalScroll = remember(uri) { ScrollState(0) }
     val tapModifier = modifier.pointerInput(onScreenTap) {
         awaitEachGesture {
             val down = awaitFirstDown(
@@ -849,8 +887,10 @@ private fun PdfDocument(
                             uri = uri,
                             pageNumber = index,
                             zoom = zoom,
+                            horizontalScroll = horizontalScroll,
                             drawingMode = drawingMode,
                             highlighterMode = highlighterMode,
+                            eraserMode = eraserMode,
                             penColor = penColor,
                             highlightColor = highlightColor,
                             textRecognizer = textRecognizer,
@@ -910,8 +950,10 @@ private fun PdfPage(
     uri: Uri,
     pageNumber: Int,
     zoom: Int,
+    horizontalScroll: ScrollState,
     drawingMode: Boolean,
     highlighterMode: Boolean,
+    eraserMode: Boolean,
     penColor: Int,
     highlightColor: Int,
     textRecognizer: TextRecognizer,
@@ -929,11 +971,13 @@ private fun PdfPage(
         database.readerDao().observeFreehandStrokes(bookId, pageNumber)
     }
     val savedStrokes by strokesFlow.collectAsState(initial = emptyList())
+    val currentSavedStrokes by rememberUpdatedState(savedStrokes)
     val pageCommentsFlow = remember(database, uri, pageNumber) {
         database.readerDao().observePageComments(uri.toString(), pageNumber)
     }
     val pageComments by pageCommentsFlow.collectAsState(initial = emptyList())
     val selectionState = rememberSelectionState()
+    val eraserCursorColor = MaterialTheme.colorScheme.primary
     val selectedQuote = selectionState.selectedTexts.joinToString(" ") { it.text }.trim()
     val currentOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
 
@@ -945,7 +989,6 @@ private fun PdfPage(
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val horizontalScroll = remember(uri, pageNumber) { ScrollState(0) }
         val pageWidth = maxWidth * (zoom / 100f)
         val sideInset = ((maxWidth - pageWidth) / 2).coerceAtLeast(0.dp)
         val targetWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
@@ -1003,23 +1046,51 @@ private fun PdfPage(
                     )
                     val drawingModifier = if (drawingMode) {
                         Modifier.fillMaxSize().pointerInput(
-                            bookId, pageNumber, drawingMode, highlighterMode, penColor, highlightColor
+                            bookId, pageNumber, drawingMode, highlighterMode, eraserMode,
+                            penColor, highlightColor
                         ) {
+                            val canvasWidth = size.width
+                            val canvasHeight = size.height
+                            val erasedStrokeIds = mutableSetOf<String>()
+                            fun eraseAt(position: Offset) {
+                                activeStroke = listOf(position.toNormalized(canvasWidth, canvasHeight))
+                                val hitIds = currentSavedStrokes.asSequence()
+                                    .filter { it.undoneAt == null && it.id !in erasedStrokeIds }
+                                    .filter { stroke ->
+                                        isNearStroke(
+                                            position = position,
+                                            normalizedPoints = decodePoints(stroke.points),
+                                            canvasWidth = canvasWidth.toFloat(),
+                                            canvasHeight = canvasHeight.toFloat(),
+                                            eraserRadiusPx = canvasWidth * ERASER_RADIUS_RATIO,
+                                            strokeWidthRatio = stroke.strokeWidthRatio
+                                        )
+                                    }
+                                    .map { it.id }
+                                    .toList()
+                                if (hitIds.isNotEmpty()) {
+                                    erasedStrokeIds.addAll(hitIds)
+                                    scope.launch {
+                                        database.readerDao().eraseFreehandStrokes(hitIds)
+                                    }
+                                }
+                            }
                             detectDragGestures(
                                 onDragStart = { position ->
-                                    activeStroke = listOf(position.toNormalized(size.width, size.height))
+                                    if (eraserMode) eraseAt(position)
+                                    else activeStroke = listOf(position.toNormalized(size.width, size.height))
                                 },
                                 onDrag = { change, _ ->
                                     change.consume()
-                                    activeStroke = activeStroke + change.position.toNormalized(
-                                        size.width,
-                                        size.height
+                                    if (eraserMode) eraseAt(change.position)
+                                    else activeStroke = activeStroke + change.position.toNormalized(
+                                        size.width, size.height
                                     )
                                 },
                                 onDragEnd = {
                                     val points = activeStroke
                                     activeStroke = emptyList()
-                                    if (points.isNotEmpty()) {
+                                    if (!eraserMode && points.isNotEmpty()) {
                                         scope.launch {
                                             database.readerDao().addFreehandStroke(
                                                 FreehandStrokeEntity(
@@ -1050,12 +1121,23 @@ private fun PdfPage(
                                 widthRatio = stroke.strokeWidthRatio
                             )
                         }
-                        drawFreehandStroke(
-                            points = activeStroke,
-                            color = if (highlighterMode) highlightColor else penColor,
-                            widthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
-                            else FREEHAND_STROKE_WIDTH_RATIO
-                        )
+                        if (eraserMode) {
+                            activeStroke.forEach { point ->
+                                drawCircle(
+                                    color = eraserCursorColor,
+                                    radius = size.width * ERASER_RADIUS_RATIO,
+                                    center = Offset(point.x * size.width, point.y * size.height),
+                                    style = Stroke(width = 2f)
+                                )
+                            }
+                        } else {
+                            drawFreehandStroke(
+                                points = activeStroke,
+                                color = if (highlighterMode) highlightColor else penColor,
+                                widthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
+                                else FREEHAND_STROKE_WIDTH_RATIO
+                            )
+                        }
                     }
                     if (!drawingMode && selectableLines.isNotEmpty()) {
                         SelectionContainer(state = selectionState) {

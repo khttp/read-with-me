@@ -72,6 +72,9 @@ interface ReaderDao {
     )
     fun observeFreehandStrokes(bookId: String, pageNumber: Int): Flow<List<FreehandStrokeEntity>>
 
+    @Query("DELETE FROM freehand_strokes WHERE id IN (:strokeIds)")
+    suspend fun eraseFreehandStrokes(strokeIds: List<String>)
+
     @Query(
         "DELETE FROM freehand_strokes " +
             "WHERE book_id = :bookId AND page_number = :pageNumber AND undone_at IS NOT NULL"

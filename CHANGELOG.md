@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Added a persistent light/dark theme toggle on the account and Home screens.
+- Synchronized horizontal pan position across PDF pages while zoomed.
+- Added an eraser tool that removes complete pen or highlighter strokes when touched.
+- Added optional Supabase email sign-up, sign-in, sign-out, and editable display names.
+- Added an explicit guest mode that bypasses authentication and keeps reading data local.
+- Added an RLS-protected PostgreSQL `profiles` table migration and local development config template.
+- Clarified that authentication does not synchronize existing local rooms, books, or reading data.
+
 This file summarizes the work completed in the local Android prototype. Dates are grouped by current project milestone rather than by individual chat turn.
 
 ## v01 — local prototype

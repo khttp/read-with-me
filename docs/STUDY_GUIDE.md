@@ -4,19 +4,22 @@ This guide explains the current codebase as a learning project. Read it alongsid
 
 ## 1. What the app does today
 
-The app is a **local Android prototype** built with Kotlin and Jetpack Compose. It can:
+The app is a **local-first Android prototype** built with Kotlin and Jetpack Compose. It supports optional Supabase email accounts and profiles, while books and reading data remain on this device. It can:
 
 - Create, rename, and delete local reading rooms.
 - Add a PDF to a room, open it, and remove its room entry.
 - Scroll through PDF pages, change page, and zoom.
+- Toggle light/dark appearance and keep that choice after restarting the app.
+- Pan a zoomed PDF with all rendered pages sharing the same horizontal position.
 - Save each room book's page and zoom on this device.
 - Add, edit, and soft-delete page comments on this device.
 - Add a saved comment linked to selected PDF text.
 - Select embedded PDF text or text recognized from scanned pages, then copy it.
 - Draw freehand ink or translucent marker highlights on PDF pages and save strokes locally.
+- Erase saved pen or marker strokes by dragging the eraser across them.
 - Return to Home when leaving the reader and reopen the last book from its room.
 
-It does not yet have accounts, real multi-user rooms, invitations, cloud file storage, synchronization, or book-level notes. Hand-drawn marker strokes are available, while persistent text-range highlights are not yet implemented. The current PDF picker stores a **document URI** and permission to read the selected file. It does not copy or upload the PDF. Android Room is the app's local SQLite database; it is unrelated to the app feature called a reading room.
+Guest mode bypasses Supabase and uses the same local Room database as before. The app does not yet have real multi-user rooms, invitations, cloud file storage, synchronization, or book-level notes. Hand-drawn marker strokes are available, while persistent text-range highlights are not yet implemented. The current PDF picker stores a **document URI** and permission to read the selected file. It does not copy or upload the PDF. Android Room is the app's local SQLite database; it is unrelated to the app feature called a reading room.
 
 The requirements and intended larger roadmap live in [`requirement.md`](../requirement.md).
 
@@ -24,7 +27,10 @@ The requirements and intended larger roadmap live in [`requirement.md`](../requi
 
 | Path | What to learn there |
 | --- | --- |
-| [`MainActivity.kt`](../app/src/main/java/com/example/CollaporativeReading/MainActivity.kt) | Android activity entry point; installs the Compose UI and theme. |
+| [`MainActivity.kt`](../app/src/main/java/com/example/CollaporativeReading/MainActivity.kt) | Android activity entry point; installs the Compose UI, theme, and account gate. |
+| [`AuthGate.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/auth/AuthGate.kt) | Chooses account flow or local-only use, then opens the reader. |
+| [`AuthRepository.kt`](../app/src/main/java/com/example/CollaporativeReading/domain/repository/AuthRepository.kt) | Authentication/profile interface used by the UI. |
+| [`SupabaseAuthRepository.kt`](../app/src/main/java/com/example/CollaporativeReading/data/remote/SupabaseAuthRepository.kt) | Supabase implementation for email login and profile records. |
 | [`PdfReaderScreen.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfReaderScreen.kt) | Reader and app-level screen state, saved session, toolbar, comments, and page composition. |
 | [`PdfTextRecognition.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfTextRecognition.kt) | Reads embedded PDF text or recognizes text from a page bitmap for selection. |
 | [`FreehandDrawing.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/FreehandDrawing.kt) | Marker/pen styles, normalized stroke storage format, and drawing code. |
@@ -44,12 +50,20 @@ The room and book screens use this path:
 
 ```mermaid
 flowchart LR
+    AuthUI[AuthGate Compose UI] --> AuthContract[AuthRepository]
+    AuthContract --> SupabaseImpl[SupabaseAuthRepository]
+    SupabaseImpl --> SupabaseAuth[Supabase Auth]
+    SupabaseImpl --> Profiles[(PostgreSQL profiles with RLS)]
     UI[Compose screen] --> Contract[RoomRepository interface]
     Contract --> Local[LocalRoomRepository]
     Local --> DAO[ReaderDao]
     DAO --> DB[ReaderDatabase]
     DB --> SQLite[(SQLite on this phone)]
 ```
+
+Authentication and reading data deliberately have separate paths. `AuthGate` observes `AuthRepository.state`, sends sign-in and registration actions through the interface, and shows `PdfReaderScreen` after sign-in. The Supabase implementation delegates password handling to Supabase Auth; the app does not save passwords itself. The profile table stores a display name and optional avatar path. `database/sql/V1__create_profiles.sql` creates that table and restricts each authenticated user to their own row with PostgreSQL row-level security (RLS). If Supabase is not configured, `AuthGate` opens the existing local-only app. This account feature does not upload rooms or PDFs.
+
+For the online path, put `supabase.url` and `supabase.publishableKey` in the ignored `local.properties` file and apply the profile SQL in the Supabase SQL editor. See the README setup instructions. Never put a service-role key in a client APK.
 
 The interface is useful because the screen depends on operations such as `createRoom` and `observeBooks`, rather than on SQL. Today, `LocalRoomRepository` is the only implementation. A future cloud implementation could use the same contract for some operations, though synchronization will require additional design.
 
@@ -60,7 +74,7 @@ The reader currently calls `ReaderDao` directly for reading sessions, per-book p
 ### App launch and screen state
 
 1. Android starts `MainActivity.onCreate`.
-2. `setContent` installs `CollaporativeReadingTheme` and `PdfReaderScreen`.
+2. `setContent` installs `CollaporativeReadingTheme` and `AuthGate`.
 3. `PdfReaderScreen` creates or reuses `ReaderDatabase` and loads the last `ReadingSessionEntity` in a coroutine.
 4. The app starts on Home. The saved session identifies the last opened book, so its room can show **Continue reading**.
 5. Android Back in the reader returns to Home. The PDF session is still saved locally.
@@ -95,7 +109,7 @@ The URI is local to this device/provider. It is not a shareable cloud address. I
 
 `book_reading_progress` uses `book_id` as its primary key. Each time the current page or zoom changes, a `LaunchedEffect` saves that book's values. Opening another book reads a different row, so its progress is independent.
 
-The separate `reading_session` row remembers which book was most recently opened. It is used to offer **Continue reading** in that book's room. Each person's progress is only local at this stage; the database has no user accounts yet.
+The separate `reading_session` row remembers which book was most recently opened. It is used to offer **Continue reading** in that book's room. Accounts and profiles exist, but reading progress is not associated with or synchronized to accounts; it remains local to this installation.
 
 ### Add and edit page comments
 
@@ -115,6 +129,7 @@ The app uses a small shared design system instead of styling each screen indepen
 
 - `ui/theme/Color.kt` defines the warm paper, forest green, terracotta, and dark-mode colors.
 - `ui/theme/Theme.kt` maps those colors to Material 3 roles such as `primary`, `surface`, and `onSurfaceVariant`, and defines the shared rounded shapes.
+- `MainActivity.kt` remembers the light/dark choice in private `SharedPreferences`; before a user chooses, the app follows the system theme.
 - `ui/theme/Type.kt` sets the typography. Large headings use a serif face for a book-like feel, while controls and body copy use the default sans-serif face for legibility.
 - Screens read these values through `MaterialTheme`. This keeps the Home screen, room details, dialogs, and reader controls visually consistent and lets dark mode switch centrally.
 
