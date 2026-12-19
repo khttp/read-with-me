@@ -31,7 +31,11 @@ The requirements and intended larger roadmap live in [`requirement.md`](../requi
 | [`AuthGate.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/auth/AuthGate.kt) | Chooses account flow or local-only use, then opens the reader. |
 | [`AuthRepository.kt`](../app/src/main/java/com/example/CollaporativeReading/domain/repository/AuthRepository.kt) | Authentication/profile interface used by the UI. |
 | [`SupabaseAuthRepository.kt`](../app/src/main/java/com/example/CollaporativeReading/data/remote/SupabaseAuthRepository.kt) | Supabase implementation for email login and profile records. |
-| [`PdfReaderScreen.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfReaderScreen.kt) | Reader and app-level screen state, saved session, toolbar, comments, and page composition. |
+| [`PdfReaderScreen.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfReaderScreen.kt) | Reader screen coordinator: app-level state, saved session, mode switching, and composition of the modules below. |
+| [`PdfDocumentView.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfDocumentView.kt) | Page composition, rendering, zoom and gesture handling, text-selection overlays, and drawing layers. |
+| [`PdfReaderToolbars.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfReaderToolbars.kt) | Top and bottom bars for reading and drawing modes, plus the color swatches. |
+| [`PageCommentsSheet.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PageCommentsSheet.kt) | Comments bottom sheet, comment cards, and the delete confirmation dialog. |
+| [`PdfDocumentSession.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfDocumentSession.kt) | One thread-safe `PdfRenderer` session per book plus the bitmap and OCR line caches. |
 | [`PdfTextRecognition.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/PdfTextRecognition.kt) | Reads embedded PDF text or recognizes text from a page bitmap for selection. |
 | [`FreehandDrawing.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/reader/FreehandDrawing.kt) | Marker/pen styles, normalized stroke storage format, and drawing code. |
 | [`HomeScreen.kt`](../app/src/main/java/com/example/CollaporativeReading/ui/rooms/HomeScreen.kt) | Home, room list/details, room and book actions, document picker. |
@@ -85,7 +89,7 @@ The app uses a small state switch rather than Navigation Compose. `showHome` dec
 
 1. `HomeScreen` collects `repository.observeRooms()` as Compose state.
 2. The user submits a room name.
-3. `LocalRoomRepository.createRoom` trims the name and creates a UUID with `UUID.randomUUID()`.
+3. `LocalRoomRepository.createRoom` trims the name, creates a UUID with `UUID.randomUUID()` for the internal `id`, and generates a short unique shareable `room_code` (letters and digits without `0/O/1/I/L`).
 4. `ReaderDao.insertReadingRoom` inserts a `ReadingRoomEntity`.
 5. Room observes the changed table and emits an updated `Flow`; Compose collects it and redraws the room list.
 
@@ -192,7 +196,7 @@ The reader prefers Android's embedded PDF text API on Android 15 (API 35) or new
 | Table | Purpose | Important key/relationship |
 | --- | --- | --- |
 | `reading_session` | Most recently opened PDF and its last page/zoom. | One row with `id = 0`; stores the last book ID when known. |
-| `reading_rooms` | Locally created rooms. | UUID `id`. |
+| `reading_rooms` | Locally created rooms. | UUID `id`; unique short `room_code`; database version 9 adds the code column and unique index. |
 | `room_books` | A PDF entry in one room. | UUID `id`; `room_id` references a room. |
 | `book_reading_progress` | Current page and zoom for each room book. | `book_id` references a book. |
 | `page_comments` | Page comments for a PDF URI and page, optionally tied to a selected quote. | Auto-generated integer `id`; optional `anchor_text`; soft-delete timestamp. |

@@ -6,9 +6,9 @@ A local-first Android prototype for reading PDFs in room-based libraries. The pr
 
 ## What works today
 
-- Create, rename, delete, and browse local reading rooms. Each room has a UUID that can be copied.
+- Create, rename, delete, and browse local reading rooms. Each room also gets a short shareable code (`XXXX-XXXX`, e.g. `K7MP-4W9Q`) that can be copied from the room list or the room details screen.
 - Add PDFs to a room using Android's document picker, then open them in the in-app reader.
-- Scroll through pages, navigate by page number, hide/show the bottom toolbar, and zoom with the controls or a two-finger pinch.
+- Scroll through pages, navigate by page number, hide/show the bottom toolbar, and zoom with the controls or a focal-point two-finger pinch; recently viewed pages reload instantly from an in-memory cache.
 - Save reading position and zoom for each book. Return to Home and resume the last book from its room.
 - Select PDF text. The reader uses embedded PDF text where supported and on-device Latin text recognition as a fallback.
 - Add page comments or comments anchored to selected text. Anchored comments show a comment icon beside matching text.
@@ -119,7 +119,7 @@ Supabase currently stores accounts and profiles only. Room remains the source of
 - A PDF provider that keeps the selected document available. Removing the original file or revoking access can make a book unavailable.
 - Text recognition fallback currently uses the Latin ML Kit model; scanned Arabic text is not recognized by it.
 - Text comment markers are positioned by matching extracted text, so a marker may be missing when extraction does not match the saved quote.
-- Room IDs are local identifiers, not invitations or server-backed room codes.
+- Room codes (`XXXX-XXXX`) are local identifiers for convenient sharing; they are not invitations, and joining a room by code is not implemented yet.
 - Room sync, shared notes, and cloud uploads are not implemented yet.
 
 ## License

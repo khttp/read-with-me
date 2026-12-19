@@ -23,10 +23,15 @@ private val LightColorScheme = lightColorScheme(
     onTertiary = Color.White,
     background = Paper,
     onBackground = Ink,
-    surface = PaperCard,
+    surface = Paper,
     onSurface = Ink,
     surfaceVariant = Stone,
     onSurfaceVariant = MutedInk,
+    surfaceContainerLowest = PaperCard,
+    surfaceContainerLow = Color(0xFFF9F6EE),
+    surfaceContainer = Color(0xFFF0ECE2),
+    surfaceContainerHigh = Stone,
+    surfaceContainerHighest = Color(0xFFE1DDD2),
     outline = MutedInk,
     outlineVariant = Line,
     error = Color(0xFFBA1A1A),
@@ -46,10 +51,15 @@ private val DarkColorScheme = darkColorScheme(
     onTertiary = Color(0xFF3E2E00),
     background = Night,
     onBackground = NightInk,
-    surface = NightCard,
+    surface = Night,
     onSurface = NightInk,
     surfaceVariant = NightRaised,
     onSurfaceVariant = NightMuted,
+    surfaceContainerLowest = Color(0xFF0D1511),
+    surfaceContainerLow = Color(0xFF16201B),
+    surfaceContainer = NightCard,
+    surfaceContainerHigh = Color(0xFF222E27),
+    surfaceContainerHighest = NightRaised,
     outline = NightMuted,
     outlineVariant = Color(0xFF3C4A40),
     error = Color(0xFFFFB4AB),
@@ -57,9 +67,11 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(26.dp)
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable

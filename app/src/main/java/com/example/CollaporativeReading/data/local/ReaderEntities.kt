@@ -33,13 +33,17 @@ data class PageCommentEntity(
     @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null
 )
 
-/** Local prototype room record; the ID becomes the backend room UUID later. */
+/** Local prototype room record; [id] stays the internal UUID and [code] is a short shareable code. */
 @Entity(
     tableName = "reading_rooms",
-    indices = [Index(value = ["created_at"])]
+    indices = [
+        Index(value = ["created_at"]),
+        Index(value = ["room_code"], unique = true)
+    ]
 )
 data class ReadingRoomEntity(
     @PrimaryKey val id: String,
+    @ColumnInfo(name = "room_code", defaultValue = "''") val code: String,
     val name: String,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis()
 )

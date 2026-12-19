@@ -41,6 +41,9 @@ interface ReaderDao {
     @Query("SELECT * FROM reading_rooms ORDER BY created_at DESC")
     fun observeReadingRooms(): Flow<List<ReadingRoomEntity>>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM reading_rooms WHERE room_code = :code)")
+    suspend fun roomCodeExists(code: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertReadingRoom(room: ReadingRoomEntity)
 

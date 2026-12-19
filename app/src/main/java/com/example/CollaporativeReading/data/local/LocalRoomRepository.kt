@@ -5,19 +5,39 @@ import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.repository.RoomRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.security.SecureRandom
 import java.util.UUID
 
 class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
+    private val random = SecureRandom()
+
     override fun observeRooms(): Flow<List<ReadingRoom>> =
         readerDao.observeReadingRooms().map { rooms -> rooms.map(ReadingRoomEntity::toDomain) }
 
     override suspend fun createRoom(name: String): ReadingRoom {
         val room = ReadingRoomEntity(
             id = UUID.randomUUID().toString(),
+            code = generateUniqueRoomCode(),
             name = name.trim()
         )
         readerDao.insertReadingRoom(room)
         return room.toDomain()
+    }
+
+    private suspend fun generateUniqueRoomCode(): String {
+        while (true) {
+            val candidate = buildString(9) {
+                repeat(4) { append(CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)]) }
+                append('-')
+                repeat(4) { append(CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)]) }
+            }
+            if (!readerDao.roomCodeExists(candidate)) return candidate
+        }
+    }
+
+    private companion object {
+        // Excludes visually ambiguous characters (0/O, 1/I/L) for easy sharing.
+        const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     }
 
     override suspend fun renameRoom(roomId: String, newName: String) {
@@ -53,6 +73,7 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
 
 private fun ReadingRoomEntity.toDomain() = ReadingRoom(
     id = id,
+    code = code,
     name = name,
     createdAt = createdAt
 )

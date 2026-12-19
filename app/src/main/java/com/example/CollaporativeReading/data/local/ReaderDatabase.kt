@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BookReadingProgressEntity::class,
         FreehandStrokeEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class ReaderDatabase : RoomDatabase() {
@@ -39,7 +39,8 @@ abstract class ReaderDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
                 ).build().also { instance = it }
             }
 
@@ -140,6 +141,25 @@ abstract class ReaderDatabase : RoomDatabase() {
         private val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `page_comments` ADD COLUMN `anchor_text` TEXT")
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `reading_rooms` " +
+                        "ADD COLUMN `room_code` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "UPDATE `reading_rooms` SET `room_code` = " +
+                        "SUBSTR(REPLACE(UPPER(`id`), '-', ''), 1, 4) || '-' || " +
+                        "SUBSTR(REPLACE(UPPER(`id`), '-', ''), 5, 4) " +
+                        "WHERE `room_code` = ''"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_reading_rooms_room_code` " +
+                        "ON `reading_rooms` (`room_code`)"
+                )
             }
         }
     }
