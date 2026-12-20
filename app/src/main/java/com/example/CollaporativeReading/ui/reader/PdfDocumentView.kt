@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -94,6 +96,7 @@ internal fun PdfDocument(
     bookId: String,
     uri: Uri,
     requestedPage: Int,
+    pageRequestId: Int,
     zoom: Int,
     controlsVisible: Boolean,
     drawingMode: Boolean,
@@ -371,7 +374,7 @@ internal fun PdfDocument(
         }
     }
 
-    LaunchedEffect(requestedPage, pageCount) {
+    LaunchedEffect(requestedPage, pageRequestId, pageCount) {
         if (pageCount > 0) {
             listState.animateScrollToItem(requestedPage.coerceIn(0, pageCount - 1))
         }
@@ -462,6 +465,13 @@ internal fun PdfDocument(
                     }
                 }
             }
+            if (!drawingMode && pageCount > 1) {
+                PdfPageScrubber(
+                    listState = listState,
+                    pageCount = pageCount,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)
+                )
+            }
             if (!drawingMode && !selectedQuote.isNullOrBlank()) {
                 FilledTonalButton(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(
@@ -491,6 +501,72 @@ internal fun PdfDocument(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PdfPageScrubber(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    pageCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val currentPage = listState.firstVisibleItemIndex.coerceIn(0, pageCount - 1)
+    val progress = currentPage.toFloat() / (pageCount - 1)
+    val thumbHeight = 32.dp
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxHeight(0.82f)
+            .width(32.dp)
+            .pointerInput(pageCount) {
+                val maxTravelPx = (size.height - with(density) { thumbHeight.toPx() })
+                    .coerceAtLeast(1f)
+                var lastRequestedPage = -1
+                fun seekTo(y: Float) {
+                    val targetPage = (
+                        ((y - with(density) { thumbHeight.toPx() } / 2f) / maxTravelPx)
+                            .coerceIn(0f, 1f) * (pageCount - 1)
+                        ).roundToInt()
+                    if (targetPage != lastRequestedPage) {
+                        lastRequestedPage = targetPage
+                        scope.launch { listState.scrollToItem(targetPage) }
+                    }
+                }
+
+                detectDragGestures(
+                    onDragStart = { seekTo(it.y) },
+                    onDragEnd = { lastRequestedPage = -1 },
+                    onDragCancel = { lastRequestedPage = -1 }
+                ) { change, _ ->
+                    change.consume()
+                    seekTo(change.position.y)
+                }
+            },
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
+                    CircleShape
+                )
+        )
+        Box(
+            Modifier
+                .offset {
+                    IntOffset(
+                        x = 0,
+                        y = (with(density) { (maxHeight - thumbHeight).roundToPx() }
+                            .coerceAtLeast(0) * progress).roundToInt()
+                    )
+                }
+                .size(width = 8.dp, height = thumbHeight)
+                .background(MaterialTheme.colorScheme.primary, CircleShape)
+        )
     }
 }
 

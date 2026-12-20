@@ -85,6 +85,8 @@ data class BookReadingProgressEntity(
     @PrimaryKey @ColumnInfo(name = "book_id") val bookId: String,
     @ColumnInfo(name = "current_page") val currentPage: Int,
     val zoom: Int,
+    /** Total pages in the PDF; 0 means not yet known (progress will be re-saved on first open). */
+    @ColumnInfo(name = "page_count", defaultValue = "0") val pageCount: Int = 0,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis()
 )
 

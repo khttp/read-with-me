@@ -14,6 +14,7 @@ This file tracks completed milestones, recent work, and upcoming tasks for Colla
 - Added a separate 100-page `LruCache` for extracted text / OCR lines so revisiting evicted pages skips re-running ML Kit OCR (which also now runs outside the renderer mutex).
 - Added cancellable `±1` page prefetching after settling on a page.
 - Switched PDF page frames from rounded clipping (`12.dp`) to crisp `RectangleShape` so corner content isn't clipped.
+- Added a draggable page scrubber and a validated go-to-page dialog in the PDF reader.
 
 #### UI & Material 3 redesign
 - Added a full Material 3 surface container tonal hierarchy (`surfaceContainerLowest` → `surfaceContainerHighest`) harmonized to the existing warm-paper / forest-green / terracotta light and dark palette.

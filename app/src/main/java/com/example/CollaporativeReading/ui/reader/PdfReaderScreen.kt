@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import com.example.CollaporativeReading.data.local.BookReadingProgressEntity
 import com.example.CollaporativeReading.data.local.FreehandStrokeEntity
@@ -61,6 +67,7 @@ fun PdfReaderScreen(
     var documentUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pageNumber by rememberSaveable { mutableIntStateOf(0) }
     var requestedPage by rememberSaveable { mutableIntStateOf(0) }
+    var pageRequestId by rememberSaveable { mutableIntStateOf(0) }
     var pageCount by remember(documentUri) { mutableIntStateOf(0) }
     var zoom by rememberSaveable { mutableIntStateOf(100) }
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
@@ -76,6 +83,8 @@ fun PdfReaderScreen(
     var editCommentDraft by remember { mutableStateOf("") }
     var commentToDelete by remember { mutableStateOf<PageCommentEntity?>(null) }
     var commentDialogVisible by remember { mutableStateOf(false) }
+    var goToPageDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var goToPageInput by rememberSaveable { mutableStateOf("") }
     var drawingMode by remember { mutableStateOf(false) }
     var highlighterMode by remember { mutableStateOf(false) }
     var eraserMode by remember { mutableStateOf(false) }
@@ -88,6 +97,7 @@ fun PdfReaderScreen(
             documentUri = savedSession.documentUri
             pageNumber = savedSession.currentPage
             requestedPage = savedSession.currentPage
+            pageRequestId += 1
             zoom = savedSession.zoom.coerceIn(50, 250)
             lastOpenedBookId = savedSession.bookId
         }
@@ -108,14 +118,15 @@ fun PdfReaderScreen(
         }
     }
 
-    LaunchedEffect(database, activeBookId, pageNumber, zoom, sessionLoaded) {
+    LaunchedEffect(database, activeBookId, pageNumber, zoom, pageCount, sessionLoaded) {
         val bookId = activeBookId
         if (sessionLoaded && bookId != null) {
             database.readerDao().saveBookReadingProgress(
                 BookReadingProgressEntity(
                     bookId = bookId,
                     currentPage = pageNumber,
-                    zoom = zoom
+                    zoom = zoom,
+                    pageCount = pageCount
                 )
             )
         }
@@ -181,6 +192,7 @@ fun PdfReaderScreen(
                             documentUri = book.documentUri
                             pageNumber = progress?.currentPage ?: 0
                             requestedPage = progress?.currentPage ?: 0
+                            pageRequestId += 1
                             zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
                             drawingMode = false
                             controlsVisible = true
@@ -196,6 +208,7 @@ fun PdfReaderScreen(
                     bookId = activeBookId.orEmpty(),
                     uri = Uri.parse(documentUri),
                     requestedPage = requestedPage,
+                    pageRequestId = pageRequestId,
                     zoom = zoom,
                     controlsVisible = controlsVisible,
                     drawingMode = drawingMode,
@@ -311,11 +324,21 @@ fun PdfReaderScreen(
                         ReaderBottomBar(
                             pageNumber = pageNumber,
                             pageCount = pageCount,
-                            onPrevious = { requestedPage = (pageNumber - 1).coerceAtLeast(0) },
-                            onNext = { requestedPage = (pageNumber + 1).coerceAtMost(pageCount - 1) },
+                            onPrevious = {
+                                requestedPage = (pageNumber - 1).coerceAtLeast(0)
+                                pageRequestId += 1
+                            },
+                            onNext = {
+                                requestedPage = (pageNumber + 1).coerceAtMost(pageCount - 1)
+                                pageRequestId += 1
+                            },
                             zoom = zoom,
                             onZoomOut = { zoom = (zoom - 25).coerceAtLeast(50) },
-                            onZoomIn = { zoom = (zoom + 25).coerceAtMost(250) }
+                            onZoomIn = { zoom = (zoom + 25).coerceAtMost(250) },
+                            onGoToPage = {
+                                goToPageInput = (pageNumber + 1).toString()
+                                goToPageDialogVisible = true
+                            }
                         )
                     }
                 }
@@ -370,6 +393,40 @@ fun PdfReaderScreen(
                 commentDialogVisible = false
                 commentAnchorText = null
                 editingCommentId = null
+            }
+        )
+    }
+
+    if (goToPageDialogVisible && !showHome) {
+        val targetPage = goToPageInput.toIntOrNull()
+        AlertDialog(
+            onDismissRequest = { goToPageDialogVisible = false },
+            title = { Text("Go to page") },
+            text = {
+                OutlinedTextField(
+                    value = goToPageInput,
+                    onValueChange = { input ->
+                        goToPageInput = input.filter(Char::isDigit).take(pageCount.toString().length)
+                    },
+                    label = { Text("Page (1–$pageCount)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = targetPage != null && targetPage in 1..pageCount,
+                    onClick = {
+                        targetPage?.let { page ->
+                            requestedPage = (page - 1).coerceIn(0, pageCount - 1)
+                            pageRequestId += 1
+                            goToPageDialogVisible = false
+                        }
+                    }
+                ) { Text("Go") }
+            },
+            dismissButton = {
+                TextButton(onClick = { goToPageDialogVisible = false }) { Text("Cancel") }
             }
         )
     }

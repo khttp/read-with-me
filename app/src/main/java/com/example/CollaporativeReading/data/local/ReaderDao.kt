@@ -1,11 +1,27 @@
 package com.example.CollaporativeReading.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+
+/** Flat join of room_books + reading_rooms + book_reading_progress for the Library screen. */
+data class BookWithProgressRow(
+    // from room_books
+    @ColumnInfo(name = "book_id") val bookId: String,
+    @ColumnInfo(name = "book_title") val bookTitle: String,
+    @ColumnInfo(name = "document_uri") val documentUri: String,
+    @ColumnInfo(name = "added_at") val addedAt: Long,
+    // from reading_rooms
+    @ColumnInfo(name = "room_name") val roomName: String,
+    // from book_reading_progress (nullable — book may never have been opened)
+    @ColumnInfo(name = "current_page") val currentPage: Int?,
+    @ColumnInfo(name = "page_count") val pageCount: Int?,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long?
+)
 
 @Dao
 interface ReaderDao {
@@ -108,5 +124,26 @@ interface ReaderDao {
             "ORDER BY undone_at DESC, created_at DESC, id DESC LIMIT 1)"
     )
     suspend fun redoLastFreehandStroke(bookId: String, pageNumber: Int)
+
+    /**
+     * Live join of all books with their rooms and optional reading progress.
+     * Ordered newest-added first; books never opened have NULL progress columns.
+     */
+    @Query(
+        "SELECT " +
+            "rb.id AS book_id, " +
+            "rb.title AS book_title, " +
+            "rb.document_uri AS document_uri, " +
+            "rb.added_at AS added_at, " +
+            "rr.name AS room_name, " +
+            "brp.current_page AS current_page, " +
+            "brp.page_count AS page_count, " +
+            "brp.updated_at AS updated_at " +
+            "FROM room_books rb " +
+            "INNER JOIN reading_rooms rr ON rb.room_id = rr.id " +
+            "LEFT JOIN book_reading_progress brp ON brp.book_id = rb.id " +
+            "ORDER BY rb.added_at DESC"
+    )
+    fun observeAllBooksWithProgress(): Flow<List<BookWithProgressRow>>
 
 }

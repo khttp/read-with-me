@@ -110,7 +110,8 @@ internal fun ReaderBottomBar(
     onNext: () -> Unit,
     zoom: Int,
     onZoomOut: () -> Unit,
-    onZoomIn: () -> Unit
+    onZoomIn: () -> Unit,
+    onGoToPage: () -> Unit = {}
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -137,7 +138,11 @@ internal fun ReaderBottomBar(
                     text = "${pageNumber + 1} / ${pageCount.takeIf { it > 0 } ?: "…"}",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontFeatureSettings = "tnum"
-                    )
+                    ),
+                    modifier = Modifier
+                        .clickable(onClick = onGoToPage)
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Go to page" }
                 )
                 IconButton(
                     onClick = onNext,

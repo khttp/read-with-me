@@ -1,5 +1,6 @@
 package com.example.CollaporativeReading.data.local
 
+import com.example.CollaporativeReading.domain.model.BookWithProgress
 import com.example.CollaporativeReading.domain.model.ReadingRoom
 import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.repository.RoomRepository
@@ -69,6 +70,21 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
     override suspend fun removeBook(bookId: String) {
         readerDao.deleteRoomBook(bookId)
     }
+
+    override fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>> =
+        readerDao.observeAllBooksWithProgress().map { rows ->
+            rows.map { row ->
+                BookWithProgress(
+                    bookId = row.bookId,
+                    bookTitle = row.bookTitle,
+                    documentUri = row.documentUri,
+                    roomName = row.roomName,
+                    currentPage = row.currentPage,
+                    pageCount = row.pageCount,
+                    addedAt = row.addedAt
+                )
+            }
+        }
 }
 
 private fun ReadingRoomEntity.toDomain() = ReadingRoom(
