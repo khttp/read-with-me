@@ -73,7 +73,8 @@ fun AuthGate(
         offlineMode || repository == null -> PdfReaderScreen(
             guestMode = true,
             darkTheme = darkTheme,
-            onToggleTheme = onToggleTheme
+            onToggleTheme = onToggleTheme,
+            onRequestSignIn = if (repository == null) null else { { offlineMode = false } }
         )
         authState is AuthState.SignedIn -> {
             val currentProfile = (authState as AuthState.SignedIn).profile

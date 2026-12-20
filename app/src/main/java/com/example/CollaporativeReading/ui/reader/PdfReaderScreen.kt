@@ -55,6 +55,7 @@ fun PdfReaderScreen(
     guestMode: Boolean = false,
     darkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
+    onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null
 ) {
@@ -180,6 +181,7 @@ fun PdfReaderScreen(
                     guestMode = guestMode,
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
+                    onRequestSignIn = onRequestSignIn,
                     onUpdateDisplayName = onUpdateDisplayName,
                     onSignOut = onSignOut,
                     onOpenBook = { book ->

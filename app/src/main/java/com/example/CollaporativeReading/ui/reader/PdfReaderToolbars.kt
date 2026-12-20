@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.CollaporativeReading.R
+import com.example.CollaporativeReading.ui.components.AppLogo
 
 @Composable
 internal fun ReaderTopBar(
@@ -63,6 +64,7 @@ internal fun ReaderTopBar(
                 ) {
                     Icon(painterResource(R.drawable.ic_home), contentDescription = null)
                 }
+                AppLogo(Modifier.size(28.dp))
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
                     Text(
                         text = bookTitle.ifBlank { "Document" },
@@ -194,6 +196,8 @@ internal fun DrawingTopBar(
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                AppLogo(Modifier.size(28.dp))
+                Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Drawing", style = MaterialTheme.typography.titleMedium)
                     Text(

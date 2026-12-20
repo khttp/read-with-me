@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +67,7 @@ import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.model.ReadingRoom
 import com.example.CollaporativeReading.domain.model.UserProfile
 import com.example.CollaporativeReading.domain.repository.RoomRepository
+import com.example.CollaporativeReading.ui.components.AppLogo
 import com.example.CollaporativeReading.ui.reader.BookCoverImage
 import com.example.CollaporativeReading.ui.theme.ThemeToggleButton
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +86,7 @@ fun HomeScreen(
     guestMode: Boolean = false,
     darkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
+    onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onOpenBook: (ReadingBook) -> Unit
@@ -201,6 +204,7 @@ fun HomeScreen(
                 guestMode = guestMode,
                 darkTheme = darkTheme,
                 onToggleTheme = onToggleTheme,
+                onRequestSignIn = onRequestSignIn,
                 innerPadding = innerPadding,
                 onEditProfile = {
                     profileName = profile?.displayName.orEmpty()
@@ -331,7 +335,7 @@ private fun RoomsTabContent(
                 ) {
                     AppLogo(Modifier.size(36.dp))
                     Text(
-                        text = "Your library",
+                        text = "Rooms",
                         style = MaterialTheme.typography.headlineMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -407,8 +411,8 @@ private fun RoomsTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Rooms",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "Your rooms",
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(Modifier.width(10.dp))
@@ -472,6 +476,7 @@ private fun ProfileTabContent(
     guestMode: Boolean,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onRequestSignIn: (() -> Unit)?,
     innerPadding: PaddingValues,
     onEditProfile: () -> Unit,
     onSignOut: (() -> Unit)?
@@ -487,10 +492,16 @@ private fun ProfileTabContent(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 title = {
-                    Text(
-                        text = "Profile",
-                        style = MaterialTheme.typography.headlineMedium
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AppLogo(Modifier.size(32.dp))
+                        Text(
+                            text = "Profile",
+                            style = MaterialTheme.typography.headlineMedium
+                        )
+                    }
                 },
                 actions = {
                     ThemeToggleButton(darkTheme = darkTheme, onToggle = onToggleTheme)
@@ -572,6 +583,20 @@ private fun ProfileTabContent(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (onRequestSignIn != null) {
+                            FilledTonalButton(
+                                onClick = onRequestSignIn,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                            ) {
+                                Text("Sign in or create a profile")
+                            }
+                        } else if (guestMode) {
+                            Text(
+                                text = "Sign-in isn't configured in this build.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -596,22 +621,6 @@ private fun ProfileTabContent(
     }
 }
 
-@Composable
-private fun AppLogo(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primaryContainer
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = "Collaborative Reading",
-            tint = Color.Unspecified,
-            modifier = Modifier.fillMaxSize().padding(2.dp)
-        )
-    }
-}
-
 private fun copyRoomCode(context: Context, roomCode: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("Room code", roomCode))
@@ -624,37 +633,37 @@ private fun RoomCard(room: ReadingRoom, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = room.name.firstOrNull()?.uppercase() ?: "R",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(
                     text = room.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = room.code,
-                    style = MaterialTheme.typography.bodySmall.copy(
+                    style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -735,12 +744,18 @@ private fun RoomDetailScreen(
                     }
                 },
                 title = {
-                    Text(
-                        text = room.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppLogo(Modifier.size(28.dp))
+                        Text(
+                            text = room.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 },
                 actions = {
                     IconButton(
