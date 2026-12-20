@@ -40,15 +40,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.CollaporativeReading.R
 import com.example.CollaporativeReading.domain.repository.AnnotationRepository
@@ -127,7 +129,7 @@ internal fun PdfDocument(
         if (visibleItems.isEmpty()) return null
 
         val anchorItem = visibleItems.minByOrNull { item ->
-            val top = item.offset - layoutInfo.viewportStartOffset
+            val top = item.offset.toFloat()
             val bottom = top + item.size
             when {
                 screenY < top -> top - screenY
@@ -142,7 +144,7 @@ internal fun PdfDocument(
         val normalizedX = ((localX - sideInsetPx + horizontalScroll.value) / pageWidthPx)
             .coerceIn(0f, 1f)
 
-        val itemTopOnScreen = anchorItem.offset - layoutInfo.viewportStartOffset
+        val itemTopOnScreen = anchorItem.offset.toFloat()
         val aspectRatio = pageAspectRatios[anchorItem.index]
         val renderedPageHeight = if (aspectRatio != null) {
             pageWidthPx * aspectRatio
@@ -182,37 +184,40 @@ internal fun PdfDocument(
 
     // Keep the touched point anchored after Compose lays out the new zoom level.
     LaunchedEffect(uri) {
-        var lastAppliedToken = 0
         snapshotFlow { zoomApplyToken }
             .distinctUntilChanged()
             .conflate()
             .collect { token ->
-                if (token <= 0 || token == lastAppliedToken) return@collect
-                val latestToken = zoomApplyToken
-                val anchor = zoomAnchor ?: return@collect
-                val currentScale = effectiveZoom
+                if (token <= 0) return@collect
+                val pendingAnchor = zoomAnchor ?: return@collect
                 val viewportWidthPx = (containerWidthPx - 2f * horizontalPaddingPx).coerceAtLeast(1f)
                 val singlePageHeightPx = (containerHeightPx - 2f * verticalPaddingPx).coerceAtLeast(0f)
-                val pageWidthPx = viewportWidthPx * (currentScale / 100f)
-                val sideInsetPx = ((viewportWidthPx - pageWidthPx) / 2f).coerceAtLeast(0f)
-                val maxScrollX = (pageWidthPx - viewportWidthPx).coerceAtLeast(0f)
-                val aspectRatio = pageAspectRatios[anchor.pageIndex]
-                val expectedRenderedHeight = aspectRatio?.let { pageWidthPx * it }
-                val expectedItemHeight = expectedRenderedHeight?.let { rendered ->
-                    if (pageCount == 1) maxOf(singlePageHeightPx, rendered) else rendered
-                }
 
-                // Wait until horizontalScroll.maxValue and the anchor item reflect the new zoom layout.
-                withTimeoutOrNull(48L) {
+                // Avoid applying scroll corrections against measurements from the previous zoom.
+                withTimeoutOrNull(250L) {
                     snapshotFlow {
-                        val maxMatches = abs(horizontalScroll.maxValue - maxScrollX) <= 3f
+                        val pageWidthPx = viewportWidthPx * (effectiveZoom / 100f)
+                        val maxScrollX = (pageWidthPx - viewportWidthPx).coerceAtLeast(0f)
+                        val expectedRenderedHeight = pageAspectRatios[pendingAnchor.pageIndex]
+                            ?.let { pageWidthPx * it }
+                        val expectedItemHeight = expectedRenderedHeight?.let { rendered ->
+                            if (pageCount == 1) maxOf(singlePageHeightPx, rendered) else rendered
+                        }
+                        val maxMatches = abs(horizontalScroll.maxValue - maxScrollX) <= 1f
                         val itemSize = listState.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.index == anchor.pageIndex }?.size
+                            .firstOrNull { it.index == pendingAnchor.pageIndex }?.size
                         val heightMatches = expectedItemHeight == null || itemSize == null ||
-                            abs(itemSize - expectedItemHeight) <= 3f
+                            abs(itemSize - expectedItemHeight) <= 1f
                         maxMatches && heightMatches
                     }.first { it }
-                }
+                } ?: return@collect
+
+                val anchor = zoomAnchor ?: return@collect
+                val pageWidthPx = viewportWidthPx * (effectiveZoom / 100f)
+                val sideInsetPx = ((viewportWidthPx - pageWidthPx) / 2f).coerceAtLeast(0f)
+                val maxScrollX = (pageWidthPx - viewportWidthPx).coerceAtLeast(0f)
+                val expectedRenderedHeight = pageAspectRatios[anchor.pageIndex]
+                    ?.let { pageWidthPx * it }
 
                 val targetLocalX = anchor.targetScreenX - horizontalPaddingPx
                 val targetScrollX = (sideInsetPx + anchor.normalizedX * pageWidthPx - targetLocalX)
@@ -225,7 +230,7 @@ internal fun PdfDocument(
                 val layoutInfo = listState.layoutInfo
                 val anchorItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == anchor.pageIndex }
                 if (anchorItem != null) {
-                    val itemTopOnScreen = anchorItem.offset - layoutInfo.viewportStartOffset
+                    val itemTopOnScreen = anchorItem.offset.toFloat()
                     val renderedPageHeight = expectedRenderedHeight ?: anchorItem.size.toFloat()
                     val pageTopInItem = if (pageCount == 1 && renderedPageHeight < singlePageHeightPx) {
                         (singlePageHeightPx - renderedPageHeight) / 2f
@@ -238,7 +243,6 @@ internal fun PdfDocument(
                         listState.dispatchRawDelta(deltaY)
                     }
                 }
-                lastAppliedToken = latestToken
             }
     }
 
@@ -269,18 +273,33 @@ internal fun PdfDocument(
         }
     }
     val currentOnZoomTo by rememberUpdatedState(onZoomTo)
-    val touchModifier = tapModifier.pointerInput(uri) {
+    val touchModifier = tapModifier.pointerInput(uri, drawingMode) {
         awaitEachGesture {
             var previousSpan = 0f
-            var previousCentroidY: Float? = null
+            var previousCentroidX = 0f
             var gestureStartSpan = 0f
+            var gestureStartCentroidX = 0f
             var gestureStartCentroidY = 0f
-            var gestureMode = 0 // 0 = not decided, 1 = pinch zoom, 2 = two-finger scroll
+            var gestureMode = 0 // 0 = undecided, 1 = pinch zoom, 2 = two-finger scroll
             var pinchZoom = effectiveZoom
+            val pinchStepThresholdPx = with(density) { 0.5.dp.toPx() }
+            val pinchIntentMinimumPx = with(density) { 1.dp.toPx() }
+            var panPointerId: PointerId? = null
+            var panStartPosition: Offset? = null
+            var panStartTime: Long? = null
+            var previousPanPosition: Offset? = null
+            var isOneFingerPanning = false
+            var panCanStart = false
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val pressedPointers = event.changes.filter { it.pressed }
                 if (pressedPointers.size >= 2) {
+                    panPointerId = null
+                    panStartPosition = null
+                    panStartTime = null
+                    previousPanPosition = null
+                    isOneFingerPanning = false
+                    panCanStart = false
                     val first = pressedPointers[0].position
                     val second = pressedPointers[1].position
                     val deltaX = (first.x - second.x).toDouble()
@@ -289,60 +308,137 @@ internal fun PdfDocument(
                     val centroidX = pressedPointers.map { it.position.x }.average().toFloat()
                     val centroidY = pressedPointers.map { it.position.y }.average().toFloat()
                     if (previousSpan == 0f) {
+                        previousSpan = span
+                        previousCentroidX = centroidX
                         gestureStartSpan = span
+                        gestureStartCentroidX = centroidX
                         gestureStartCentroidY = centroidY
                         pinchZoom = effectiveZoom
+                        zoomAnchor = null
                     } else if (span > 0f) {
                         if (gestureMode == 0) {
                             val spanMovement = abs(span - gestureStartSpan)
-                            val verticalMovement = abs(centroidY - gestureStartCentroidY)
-                            if (maxOf(spanMovement, verticalMovement) > viewConfiguration.touchSlop) {
-                                gestureMode = if (spanMovement > verticalMovement) 1 else 2
-                                if (gestureMode == 1) {
-                                    isPinching = true
-                                    zoomAnchor = captureZoomAnchor(centroidX, centroidY)
-                                }
+                            val centroidMovement = hypot(
+                                (centroidX - gestureStartCentroidX).toDouble(),
+                                (centroidY - gestureStartCentroidY).toDouble()
+                            ).toFloat()
+                            val pinchIntentThreshold = maxOf(
+                                pinchIntentMinimumPx,
+                                gestureStartSpan * 0.01f
+                            )
+                            gestureMode = when {
+                                centroidMovement > viewConfiguration.touchSlop -> 2
+                                spanMovement >= pinchIntentThreshold -> 1
+                                else -> 0
+                            }
+                            if (gestureMode == 1) {
+                                zoomAnchor = captureZoomAnchor(centroidX, centroidY)
+                                pinchZoom = effectiveZoom
                             }
                         }
                         if (gestureMode == 1) {
-                            pinchZoom = (pinchZoom * span / previousSpan).coerceIn(50f, 250f)
-                            effectiveZoom = pinchZoom
-                            zoomAnchor = zoomAnchor?.copy(
-                                targetScreenX = centroidX,
-                                targetScreenY = centroidY
-                            ) ?: captureZoomAnchor(centroidX, centroidY)
-                            zoomApplyToken += 1
-                            val roundedZoom = pinchZoom.roundToInt().coerceIn(50, 250)
-                            if (roundedZoom != lastReportedZoomInt) {
-                                lastReportedZoomInt = roundedZoom
-                                currentOnZoomTo(pinchZoom)
+                            var zoomChanged = false
+                            if (abs(span - previousSpan) >= pinchStepThresholdPx) {
+                                val spanScale = span / previousSpan
+                                val nextZoom = (pinchZoom * spanScale).coerceIn(50f, 250f)
+                                previousSpan = span
+                                if (nextZoom != pinchZoom) {
+                                    pinchZoom = nextZoom
+                                    zoomChanged = true
+                                }
                             }
-                        } else if (gestureMode == 2) {
-                            previousCentroidY?.let { previousY ->
-                                listState.dispatchRawDelta(-(centroidY - previousY))
+                            val anchor = zoomAnchor
+                            val anchorMoved = anchor != null &&
+                                (abs(anchor.targetScreenX - centroidX) > 0.5f ||
+                                    abs(anchor.targetScreenY - centroidY) > 0.5f)
+                            if (anchorMoved) {
+                                zoomAnchor = anchor?.copy(
+                                    targetScreenX = centroidX,
+                                    targetScreenY = centroidY
+                                )
+                            } else if (zoomChanged && anchor == null) {
+                                zoomAnchor = captureZoomAnchor(centroidX, centroidY)
+                            }
+                            if (zoomChanged || anchorMoved) {
+                                isPinching = true
+                                effectiveZoom = pinchZoom
+                                zoomApplyToken += 1
                             }
                         }
                     }
-                    previousSpan = span
-                    previousCentroidY = centroidY
-                    pressedPointers.forEach { it.consume() }
+                    if (gestureMode == 2 && effectiveZoom > 100f) {
+                        horizontalScroll.dispatchRawDelta(-(centroidX - previousCentroidX))
+                    }
+                    previousCentroidX = centroidX
+                    if (gestureMode == 1) {
+                        pressedPointers.forEach { it.consume() }
+                    }
                 } else {
                     if (isPinching) {
                         isPinching = false
                         val finalRounded = effectiveZoom.roundToInt().coerceIn(50, 250)
-                        lastReportedZoomInt = finalRounded
-                        currentOnZoomTo(effectiveZoom)
+                        if (finalRounded != lastReportedZoomInt) {
+                            lastReportedZoomInt = finalRounded
+                            currentOnZoomTo(effectiveZoom)
+                        }
                     }
                     previousSpan = 0f
-                    previousCentroidY = null
                     gestureMode = 0
+
+                    val pointer = pressedPointers.singleOrNull()
+                    if (pointer == null) {
+                        panPointerId = null
+                        panStartPosition = null
+                        panStartTime = null
+                        previousPanPosition = null
+                        isOneFingerPanning = false
+                        panCanStart = false
+                    } else if (pointer.id != panPointerId) {
+                        panPointerId = pointer.id
+                        panStartPosition = pointer.position
+                        panStartTime = pointer.uptimeMillis
+                        previousPanPosition = pointer.position
+                        isOneFingerPanning = false
+                        val scrubberWidthPx = with(density) { 40.dp.toPx() }
+                        panCanStart = pageCount <= 1 ||
+                            pointer.position.x < containerWidthPx - scrubberWidthPx
+                    } else {
+                        val start = panStartPosition ?: pointer.position
+                        val previous = previousPanPosition ?: pointer.position
+                        val panStart = panStartTime ?: pointer.uptimeMillis
+                        val zoomedPanEnabled = effectiveZoom > 100f && !drawingMode && panCanStart
+                        val wasPanning = isOneFingerPanning
+                        val canStartPan = zoomedPanEnabled &&
+                            pointer.uptimeMillis - panStart < viewConfiguration.longPressTimeoutMillis
+                        if (!wasPanning && canStartPan &&
+                            hypot(
+                                (pointer.position.x - start.x).toDouble(),
+                                (pointer.position.y - start.y).toDouble()
+                            ).toFloat() > viewConfiguration.touchSlop
+                        ) {
+                            isOneFingerPanning = true
+                        }
+                        if (isOneFingerPanning && zoomedPanEnabled) {
+                            val delta = if (wasPanning) {
+                                pointer.position - previous
+                            } else {
+                                pointer.position - start
+                            }
+                            listState.dispatchRawDelta(-delta.y)
+                            horizontalScroll.dispatchRawDelta(-delta.x)
+                            pointer.consume()
+                        }
+                        previousPanPosition = pointer.position
+                    }
                 }
             } while (event.changes.any { it.pressed })
             if (isPinching) {
                 isPinching = false
                 val finalRounded = effectiveZoom.roundToInt().coerceIn(50, 250)
-                lastReportedZoomInt = finalRounded
-                currentOnZoomTo(effectiveZoom)
+                if (finalRounded != lastReportedZoomInt) {
+                    lastReportedZoomInt = finalRounded
+                    currentOnZoomTo(effectiveZoom)
+                }
             }
         }
     }
@@ -382,6 +478,7 @@ internal fun PdfDocument(
                 containerHeightPx = size.height.toFloat()
             }
         ) {
+            val zoomedPanEnabled = effectiveZoom > 100f && !drawingMode
             val singlePageHeight = (maxHeight - 32.dp).coerceAtLeast(0.dp)
             val targetWidthPx = with(density) {
                 (maxWidth - 24.dp).toPx().toInt()
@@ -405,7 +502,7 @@ internal fun PdfDocument(
             LazyColumn(
                 state = listState,
                 modifier = touchModifier.fillMaxSize(),
-                userScrollEnabled = !drawingMode,
+                userScrollEnabled = true,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -426,6 +523,7 @@ internal fun PdfDocument(
                             targetWidth = targetWidthPx,
                             zoom = effectiveZoom,
                             horizontalScroll = horizontalScroll,
+                            horizontalPanningEnabled = zoomedPanEnabled,
                             drawingMode = drawingMode,
                             highlighterMode = highlighterMode,
                             eraserMode = eraserMode,

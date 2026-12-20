@@ -5,7 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -53,6 +55,7 @@ import com.example.CollaporativeReading.domain.model.FreehandStroke
 import com.example.CollaporativeReading.domain.repository.AnnotationRepository
 import com.example.CollaporativeReading.domain.repository.CommentRepository
 import java.util.UUID
+import kotlin.math.hypot
 import kotlinx.coroutines.launch
 
 @Composable
@@ -65,6 +68,7 @@ internal fun PdfPage(
     targetWidth: Int,
     zoom: Float,
     horizontalScroll: ScrollState,
+    horizontalPanningEnabled: Boolean,
     drawingMode: Boolean,
     highlighterMode: Boolean,
     eraserMode: Boolean,
@@ -143,7 +147,10 @@ internal fun PdfPage(
 
         when {
             bitmap != null -> Row(
-                Modifier.horizontalScroll(horizontalScroll, enabled = !drawingMode)
+                Modifier.horizontalScroll(
+                    horizontalScroll,
+                    enabled = !drawingMode && !horizontalPanningEnabled
+                )
             ) {
                 if (sideInset > 0.dp) Spacer(Modifier.width(sideInset))
                 BoxWithConstraints(
@@ -189,40 +196,59 @@ internal fun PdfPage(
                                     }
                                 }
                             }
-                            detectDragGestures(
-                                onDragStart = { position ->
-                                    if (eraserMode) eraseAt(position)
-                                    else activeStroke = listOf(position.toNormalized(size.width, size.height))
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    if (eraserMode) eraseAt(change.position)
-                                    else activeStroke = activeStroke + change.position.toNormalized(
-                                        size.width, size.height
-                                    )
-                                },
-                                onDragEnd = {
-                                    val points = activeStroke
-                                    activeStroke = emptyList()
-                                    if (!eraserMode && points.isNotEmpty()) {
-                                        scope.launch {
-                                            annotationRepository.addFreehandStroke(
-                                                FreehandStroke(
-                                                    id = UUID.randomUUID().toString(),
-                                                    bookId = bookId,
-                                                    pageNumber = pageNumber,
-                                                    points = encodePoints(points),
-                                                    strokeColor = if (highlighterMode) highlightColor
-                                                    else penColor,
-                                                    strokeWidthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
-                                                    else FREEHAND_STROKE_WIDTH_RATIO
-                                                )
-                                            )
-                                        }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var isDrawingStroke = false
+                                var shouldSaveStroke = false
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    if (event.changes.count { it.pressed } > 1) {
+                                        activeStroke = emptyList()
+                                        break
                                     }
-                                },
-                                onDragCancel = { activeStroke = emptyList() }
-                            )
+
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: break
+                                    val deltaX = (change.position.x - down.position.x).toDouble()
+                                    val deltaY = (change.position.y - down.position.y).toDouble()
+                                    if (!isDrawingStroke &&
+                                        hypot(deltaX, deltaY).toFloat() > viewConfiguration.touchSlop
+                                    ) {
+                                        isDrawingStroke = true
+                                    }
+
+                                    if (isDrawingStroke && change.pressed) {
+                                        change.consume()
+                                        if (eraserMode) eraseAt(change.position)
+                                        else activeStroke = activeStroke +
+                                            change.position.toNormalized(canvasWidth, canvasHeight)
+                                    }
+
+                                    if (!change.pressed) {
+                                        shouldSaveStroke = isDrawingStroke
+                                        break
+                                    }
+                                }
+
+                                val points = activeStroke
+                                activeStroke = emptyList()
+                                if (shouldSaveStroke && !eraserMode && points.isNotEmpty()) {
+                                    scope.launch {
+                                        annotationRepository.addFreehandStroke(
+                                            FreehandStroke(
+                                                id = UUID.randomUUID().toString(),
+                                                bookId = bookId,
+                                                pageNumber = pageNumber,
+                                                points = encodePoints(points),
+                                                strokeColor = if (highlighterMode) highlightColor
+                                                else penColor,
+                                                strokeWidthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
+                                                else FREEHAND_STROKE_WIDTH_RATIO
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                     } else {
                         Modifier.fillMaxSize()
