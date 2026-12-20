@@ -25,22 +25,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.CollaporativeReading.data.local.PageCommentEntity
+import com.example.CollaporativeReading.domain.model.PageComment
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PageCommentsSheet(
     pageNumber: Int,
-    commentsOnPage: List<PageCommentEntity>,
+    commentsOnPage: List<PageComment>,
     commentDraft: String,
     editingCommentId: Long?,
     editCommentDraft: String,
     onCommentDraftChange: (String) -> Unit,
     onEditCommentDraftChange: (String) -> Unit,
-    onStartEditing: (PageCommentEntity) -> Unit,
+    onStartEditing: (PageComment) -> Unit,
     onCancelEditing: () -> Unit,
     onSaveEdit: (Long, String) -> Unit,
-    onRequestDelete: (PageCommentEntity) -> Unit,
+    onRequestDelete: (PageComment) -> Unit,
     onAddComment: (String) -> Unit,
     onDismiss: () -> Unit
 ) {

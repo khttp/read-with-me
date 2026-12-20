@@ -33,14 +33,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
-import com.example.CollaporativeReading.data.local.BookReadingProgressEntity
-import com.example.CollaporativeReading.data.local.FreehandStrokeEntity
-import com.example.CollaporativeReading.data.local.LocalRoomRepository
-import com.example.CollaporativeReading.data.local.PageCommentEntity
+import com.example.CollaporativeReading.data.local.LocalReaderRepositories
 import com.example.CollaporativeReading.data.local.ReaderDatabase
-import com.example.CollaporativeReading.data.local.ReadingSessionEntity
+import com.example.CollaporativeReading.domain.model.BookReadingProgress
+import com.example.CollaporativeReading.domain.model.FreehandStroke
+import com.example.CollaporativeReading.domain.model.PageComment
+import com.example.CollaporativeReading.domain.model.ReadingSession
 import com.example.CollaporativeReading.domain.model.UserProfile
-import com.example.CollaporativeReading.domain.repository.RoomRepository
 import com.example.CollaporativeReading.ui.rooms.HomeScreen
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -61,9 +60,11 @@ fun PdfReaderScreen(
 ) {
     val context = LocalContext.current
     val database = remember(context) { ReaderDatabase.getInstance(context) }
-    val roomRepository: RoomRepository = remember(database) {
-        LocalRoomRepository(database.readerDao())
-    }
+    val repositories = remember(database) { LocalReaderRepositories.create(database) }
+    val roomRepository = repositories.rooms
+    val readingProgressRepository = repositories.readingProgress
+    val commentRepository = repositories.comments
+    val annotationRepository = repositories.annotations
     val scope = rememberCoroutineScope()
     var documentUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pageNumber by rememberSaveable { mutableIntStateOf(0) }
@@ -82,7 +83,7 @@ fun PdfReaderScreen(
     var commentAnchorText by remember { mutableStateOf<String?>(null) }
     var editingCommentId by remember { mutableStateOf<Long?>(null) }
     var editCommentDraft by remember { mutableStateOf("") }
-    var commentToDelete by remember { mutableStateOf<PageCommentEntity?>(null) }
+    var commentToDelete by remember { mutableStateOf<PageComment?>(null) }
     var commentDialogVisible by remember { mutableStateOf(false) }
     var goToPageDialogVisible by rememberSaveable { mutableStateOf(false) }
     var goToPageInput by rememberSaveable { mutableStateOf("") }
@@ -92,8 +93,8 @@ fun PdfReaderScreen(
     var penColor by remember { mutableIntStateOf(FREEHAND_STROKE_COLOR) }
     var highlightColor by remember { mutableIntStateOf(HIGHLIGHT_YELLOW) }
 
-    LaunchedEffect(database) {
-        val savedSession = database.readerDao().getReadingSession()
+    LaunchedEffect(readingProgressRepository) {
+        val savedSession = readingProgressRepository.getReadingSession()
         if (savedSession != null) {
             documentUri = savedSession.documentUri
             pageNumber = savedSession.currentPage
@@ -105,11 +106,18 @@ fun PdfReaderScreen(
         sessionLoaded = true
     }
 
-    LaunchedEffect(database, documentUri, pageNumber, zoom, lastOpenedBookId, sessionLoaded) {
+    LaunchedEffect(
+        readingProgressRepository,
+        documentUri,
+        pageNumber,
+        zoom,
+        lastOpenedBookId,
+        sessionLoaded
+    ) {
         val activeUri = documentUri
         if (sessionLoaded && activeUri != null) {
-            database.readerDao().saveReadingSession(
-                ReadingSessionEntity(
+            readingProgressRepository.saveReadingSession(
+                ReadingSession(
                     documentUri = activeUri,
                     currentPage = pageNumber,
                     zoom = zoom,
@@ -119,11 +127,18 @@ fun PdfReaderScreen(
         }
     }
 
-    LaunchedEffect(database, activeBookId, pageNumber, zoom, pageCount, sessionLoaded) {
+    LaunchedEffect(
+        readingProgressRepository,
+        activeBookId,
+        pageNumber,
+        zoom,
+        pageCount,
+        sessionLoaded
+    ) {
         val bookId = activeBookId
         if (sessionLoaded && bookId != null) {
-            database.readerDao().saveBookReadingProgress(
-                BookReadingProgressEntity(
+            readingProgressRepository.saveBookReadingProgress(
+                BookReadingProgress(
                     bookId = bookId,
                     currentPage = pageNumber,
                     zoom = zoom,
@@ -133,17 +148,18 @@ fun PdfReaderScreen(
         }
     }
 
-    val commentsFlow: Flow<List<PageCommentEntity>> = remember(database, documentUri, pageNumber) {
-        val activeUri = documentUri
-        if (activeUri == null) flowOf(emptyList())
-        else database.readerDao().observePageComments(activeUri, pageNumber)
-    }
+    val commentsFlow: Flow<List<PageComment>> =
+        remember(commentRepository, documentUri, pageNumber) {
+            val activeUri = documentUri
+            if (activeUri == null) flowOf(emptyList())
+            else commentRepository.observePageComments(activeUri, pageNumber)
+        }
     val commentsOnPage by commentsFlow.collectAsState(initial = emptyList())
-    val freehandHistoryFlow: Flow<List<FreehandStrokeEntity>> =
-        remember(database, activeBookId, pageNumber) {
+    val freehandHistoryFlow: Flow<List<FreehandStroke>> =
+        remember(annotationRepository, activeBookId, pageNumber) {
             val bookId = activeBookId
             if (bookId == null) flowOf(emptyList())
-            else database.readerDao().observeFreehandStrokes(bookId, pageNumber)
+            else annotationRepository.observeFreehandStrokes(bookId, pageNumber)
         }
     val freehandHistory by freehandHistoryFlow.collectAsState(initial = emptyList())
     val canUndoInk = freehandHistory.any { it.undoneAt == null }
@@ -186,8 +202,7 @@ fun PdfReaderScreen(
                     onSignOut = onSignOut,
                     onOpenBook = { book ->
                         scope.launch {
-                            val progress = database.readerDao()
-                                .getBookReadingProgress(book.id)
+                            val progress = readingProgressRepository.getBookReadingProgress(book.id)
                             activeBookId = book.id
                             activeBookTitle = book.title
                             lastOpenedBookId = book.id
@@ -206,7 +221,8 @@ fun PdfReaderScreen(
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else {
                 PdfDocument(
-                    database = database,
+                    annotationRepository = annotationRepository,
+                    commentRepository = commentRepository,
                     bookId = activeBookId.orEmpty(),
                     uri = Uri.parse(documentUri),
                     requestedPage = requestedPage,
@@ -261,7 +277,7 @@ fun PdfReaderScreen(
                             onUndo = {
                                 val bookId = activeBookId ?: return@DrawingTopBar
                                 scope.launch {
-                                    database.readerDao().undoLastFreehandStroke(
+                                    annotationRepository.undoLastFreehandStroke(
                                         bookId = bookId,
                                         pageNumber = pageNumber,
                                         undoneAt = System.currentTimeMillis()
@@ -271,7 +287,7 @@ fun PdfReaderScreen(
                             onRedo = {
                                 val bookId = activeBookId ?: return@DrawingTopBar
                                 scope.launch {
-                                    database.readerDao().redoLastFreehandStroke(bookId, pageNumber)
+                                    annotationRepository.redoLastFreehandStroke(bookId, pageNumber)
                                 }
                             },
                             onDone = {
@@ -364,7 +380,7 @@ fun PdfReaderScreen(
             onCancelEditing = { editingCommentId = null },
             onSaveEdit = { commentId, editedText ->
                 scope.launch {
-                    database.readerDao().editPageComment(
+                    commentRepository.editPageComment(
                         commentId = commentId,
                         content = editedText,
                         updatedAt = System.currentTimeMillis()
@@ -377,13 +393,11 @@ fun PdfReaderScreen(
                 val activeUri = documentUri
                 if (activeUri != null && newComment.isNotEmpty()) {
                     scope.launch {
-                        database.readerDao().addPageComment(
-                            PageCommentEntity(
-                                documentUri = activeUri,
-                                pageNumber = pageNumber,
-                                anchorText = commentAnchorText,
-                                content = newComment
-                            )
+                        commentRepository.addPageComment(
+                            documentUri = activeUri,
+                            pageNumber = pageNumber,
+                            anchorText = commentAnchorText,
+                            content = newComment
                         )
                         commentDraft = ""
                         commentAnchorText = null
@@ -437,7 +451,7 @@ fun PdfReaderScreen(
         DeleteCommentDialog(
             onConfirm = {
                 scope.launch {
-                    database.readerDao().softDeletePageComment(
+                    commentRepository.softDeletePageComment(
                         commentId = comment.id,
                         deletedAt = System.currentTimeMillis()
                     )
