@@ -33,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import com.example.CollaporativeReading.data.remote.CombinedRoomRepository
+import com.example.CollaporativeReading.data.remote.CloudLibraryProviderFactory
 import com.example.CollaporativeReading.data.local.LocalReaderRepositories
 import com.example.CollaporativeReading.data.local.ReaderDatabase
 import com.example.CollaporativeReading.domain.model.BookReadingProgress
@@ -40,6 +43,7 @@ import com.example.CollaporativeReading.domain.model.FreehandStroke
 import com.example.CollaporativeReading.domain.model.PageComment
 import com.example.CollaporativeReading.domain.model.ReadingSession
 import com.example.CollaporativeReading.domain.model.UserProfile
+import com.example.CollaporativeReading.domain.repository.AuthRepository
 import com.example.CollaporativeReading.ui.rooms.HomeScreen
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -56,12 +60,23 @@ fun PdfReaderScreen(
     onToggleTheme: () -> Unit = {},
     onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
-    onSignOut: (() -> Unit)? = null
+    onSignOut: (() -> Unit)? = null,
+    cloudWorkerUrl: String? = null,
+    cloudAuthRepository: AuthRepository? = null
 ) {
     val context = LocalContext.current
     val database = remember(context) { ReaderDatabase.getInstance(context) }
     val repositories = remember(database) { LocalReaderRepositories.create(database) }
-    val roomRepository = repositories.rooms
+    val cloudProvider = remember(context, cloudWorkerUrl, cloudAuthRepository) {
+        if (cloudWorkerUrl.isNullOrBlank() || cloudAuthRepository == null) {
+            null
+        } else {
+            CloudLibraryProviderFactory.create(context, cloudWorkerUrl, cloudAuthRepository)
+        }
+    }
+    val roomRepository = remember(repositories.rooms, cloudProvider) {
+        CombinedRoomRepository(repositories.rooms, cloudProvider)
+    }
     val readingProgressRepository = repositories.readingProgress
     val commentRepository = repositories.comments
     val annotationRepository = repositories.annotations
@@ -93,17 +108,35 @@ fun PdfReaderScreen(
     var penColor by remember { mutableIntStateOf(FREEHAND_STROKE_COLOR) }
     var highlightColor by remember { mutableIntStateOf(HIGHLIGHT_YELLOW) }
 
-    LaunchedEffect(readingProgressRepository) {
-        val savedSession = readingProgressRepository.getReadingSession()
-        if (savedSession != null) {
-            documentUri = savedSession.documentUri
-            pageNumber = savedSession.currentPage
-            requestedPage = savedSession.currentPage
-            pageRequestId += 1
-            zoom = savedSession.zoom.coerceIn(50, 250)
-            lastOpenedBookId = savedSession.bookId
+    LaunchedEffect(readingProgressRepository, roomRepository) {
+        try {
+            val savedSession = readingProgressRepository.getReadingSession()
+            if (savedSession != null) {
+                val resumedUri = if (
+                    savedSession.bookId?.startsWith(CombinedRoomRepository.SHARED_ID_PREFIX) == true
+                ) {
+                    roomRepository.resolveDocumentUri(
+                        "${CombinedRoomRepository.SHARED_DOCUMENT_PREFIX}${savedSession.bookId.orEmpty().removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)}"
+                    )
+                } else {
+                    savedSession.documentUri
+                }
+                documentUri = resumedUri
+                pageNumber = savedSession.currentPage
+                requestedPage = savedSession.currentPage
+                pageRequestId += 1
+                zoom = savedSession.zoom.coerceIn(50, 250)
+                lastOpenedBookId = savedSession.bookId
+            }
+        } catch (error: Exception) {
+            Toast.makeText(
+                context,
+                error.message ?: "The saved PDF could not be reopened.",
+                Toast.LENGTH_LONG
+            ).show()
+        } finally {
+            sessionLoaded = true
         }
-        sessionLoaded = true
     }
 
     LaunchedEffect(
@@ -136,7 +169,12 @@ fun PdfReaderScreen(
         sessionLoaded
     ) {
         val bookId = activeBookId
-        if (sessionLoaded && bookId != null) {
+        if (
+            sessionLoaded &&
+            bookId != null &&
+            !bookId.startsWith(CombinedRoomRepository.SHARED_ID_PREFIX)
+        ) {
+            // This local progress table references local room_books; cloud books are not stored there.
             readingProgressRepository.saveBookReadingProgress(
                 BookReadingProgress(
                     bookId = bookId,
@@ -195,6 +233,7 @@ fun PdfReaderScreen(
                     lastOpenedDocumentUri = documentUri,
                     profile = profile,
                     guestMode = guestMode,
+                    sharedRoomsEnabled = cloudProvider != null,
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
                     onRequestSignIn = onRequestSignIn,
@@ -202,18 +241,27 @@ fun PdfReaderScreen(
                     onSignOut = onSignOut,
                     onOpenBook = { book ->
                         scope.launch {
-                            val progress = readingProgressRepository.getBookReadingProgress(book.id)
-                            activeBookId = book.id
-                            activeBookTitle = book.title
-                            lastOpenedBookId = book.id
-                            documentUri = book.documentUri
-                            pageNumber = progress?.currentPage ?: 0
-                            requestedPage = progress?.currentPage ?: 0
-                            pageRequestId += 1
-                            zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
-                            drawingMode = false
-                            controlsVisible = true
-                            showHome = false
+                            try {
+                                val resolvedUri = roomRepository.resolveDocumentUri(book.documentUri)
+                                val progress = readingProgressRepository.getBookReadingProgress(book.id)
+                                activeBookId = book.id
+                                activeBookTitle = book.title
+                                lastOpenedBookId = book.id
+                                documentUri = resolvedUri
+                                pageNumber = progress?.currentPage ?: 0
+                                requestedPage = progress?.currentPage ?: 0
+                                pageRequestId += 1
+                                zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
+                                drawingMode = false
+                                controlsVisible = true
+                                showHome = false
+                            } catch (error: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    error.message ?: "The PDF could not be opened.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
                     }
                 )

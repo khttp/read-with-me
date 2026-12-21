@@ -83,6 +83,8 @@ fun AuthGate(
                 profile = profile,
                 darkTheme = darkTheme,
                 onToggleTheme = onToggleTheme,
+                cloudWorkerUrl = BuildConfig.CLOUDFLARE_WORKER_URL,
+                cloudAuthRepository = repository,
                 onUpdateDisplayName = { name ->
                     repository.updateDisplayName(name)
                     profileOverride = profile.copy(displayName = name.trim())

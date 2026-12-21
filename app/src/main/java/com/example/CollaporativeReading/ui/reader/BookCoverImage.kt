@@ -37,6 +37,7 @@ fun BookCoverImage(
     // Seed from cache synchronously so there's no flicker on recomposition.
     // On first load, PdfCoverCache.load() renders page 0 on IO and updates state.
     LaunchedEffect(documentUri) {
+        if (documentUri.startsWith("shared://")) return@LaunchedEffect
         if (bitmap != null) return@LaunchedEffect
         bitmap = PdfCoverCache.getCached(documentUri)
         if (bitmap == null) {

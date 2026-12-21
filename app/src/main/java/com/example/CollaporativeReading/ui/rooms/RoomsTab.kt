@@ -49,6 +49,7 @@ internal fun RoomsTabContent(
     onToggleTheme: () -> Unit,
     innerPadding: PaddingValues,
     onRoomClick: (String) -> Unit,
+    onJoinRoom: (() -> Unit)?,
     onEditProfile: () -> Unit,
     onSignOut: (() -> Unit)?
 ) {
@@ -164,6 +165,14 @@ internal fun RoomsTabContent(
             }
         }
 
+        if (onJoinRoom != null) {
+            item(key = "join_room_action") {
+                TextButton(onClick = onJoinRoom) {
+                    Text("Join with a room code")
+                }
+            }
+        }
+
         if (rooms.isEmpty()) {
             item(key = "empty_rooms") {
                 Surface(
@@ -238,7 +247,7 @@ private fun RoomCard(room: ReadingRoom, onClick: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = room.code,
+                    text = if (room.isShared) "Shared · ${room.code}" else "On this device · ${room.code}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FontFamily.Monospace
                     ),

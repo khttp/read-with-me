@@ -5,5 +5,7 @@ data class ReadingBook(
     val roomId: String,
     val title: String,
     val documentUri: String,
-    val addedAt: Long
+    val addedAt: Long,
+    val isShared: Boolean = false,
+    val canRemove: Boolean = true
 )

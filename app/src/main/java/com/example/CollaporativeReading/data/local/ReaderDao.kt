@@ -60,14 +60,29 @@ interface ReaderDao {
     @Query("SELECT EXISTS(SELECT 1 FROM reading_rooms WHERE room_code = :code)")
     suspend fun roomCodeExists(code: String): Boolean
 
+    @Query("SELECT * FROM reading_rooms WHERE room_code = :code LIMIT 1")
+    suspend fun getReadingRoomByCode(code: String): ReadingRoomEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertReadingRoom(room: ReadingRoomEntity)
 
     @Query("UPDATE reading_rooms SET name = :newName WHERE id = :roomId")
     suspend fun renameReadingRoom(roomId: String, newName: String)
 
+    @Query(
+        "DELETE FROM freehand_strokes " +
+            "WHERE book_id IN (SELECT id FROM room_books WHERE room_id = :roomId)"
+    )
+    suspend fun deleteFreehandStrokesForRoom(roomId: String)
+
     @Query("DELETE FROM reading_rooms WHERE id = :roomId")
-    suspend fun deleteReadingRoom(roomId: String)
+    suspend fun deleteReadingRoomRecord(roomId: String)
+
+    @Transaction
+    suspend fun deleteReadingRoom(roomId: String) {
+        deleteFreehandStrokesForRoom(roomId)
+        deleteReadingRoomRecord(roomId)
+    }
 
     @Query("SELECT * FROM room_books WHERE room_id = :roomId ORDER BY added_at DESC")
     fun observeRoomBooks(roomId: String): Flow<List<RoomBookEntity>>
@@ -75,8 +90,17 @@ interface ReaderDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertRoomBook(book: RoomBookEntity)
 
+    @Query("DELETE FROM freehand_strokes WHERE book_id = :bookId")
+    suspend fun deleteFreehandStrokesForBook(bookId: String)
+
     @Query("DELETE FROM room_books WHERE id = :bookId")
-    suspend fun deleteRoomBook(bookId: String)
+    suspend fun deleteRoomBookRecord(bookId: String)
+
+    @Transaction
+    suspend fun deleteRoomBook(bookId: String) {
+        deleteFreehandStrokesForBook(bookId)
+        deleteRoomBookRecord(bookId)
+    }
 
     @Query("SELECT * FROM book_reading_progress WHERE book_id = :bookId LIMIT 1")
     suspend fun getBookReadingProgress(bookId: String): BookReadingProgressEntity?

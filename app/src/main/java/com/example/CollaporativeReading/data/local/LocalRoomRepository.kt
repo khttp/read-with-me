@@ -25,6 +25,12 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
         return room.toDomain()
     }
 
+    override suspend fun joinRoomByCode(code: String): ReadingRoom {
+        val room = readerDao.getReadingRoomByCode(code.trim().uppercase())
+            ?: error("No room with that code exists on this device.")
+        return room.toDomain()
+    }
+
     private suspend fun generateUniqueRoomCode(): String {
         while (true) {
             val candidate = buildString(9) {
@@ -91,7 +97,8 @@ private fun ReadingRoomEntity.toDomain() = ReadingRoom(
     id = id,
     code = code,
     name = name,
-    createdAt = createdAt
+    createdAt = createdAt,
+    isShared = false
 )
 
 private fun RoomBookEntity.toDomain() = ReadingBook(
@@ -99,5 +106,6 @@ private fun RoomBookEntity.toDomain() = ReadingBook(
     roomId = roomId,
     title = title,
     documentUri = documentUri,
-    addedAt = addedAt
+    addedAt = addedAt,
+    isShared = false
 )

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,8 +42,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +74,13 @@ fun LibraryScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val query = searchQuery.trim()
+    val matchingBooks = allBooks.filter { book ->
+        book.bookTitle.contains(query, ignoreCase = true) ||
+            book.roomName.contains(query, ignoreCase = true)
+    }
+    val bookCountLabel = if (matchingBooks.size == 1) "book" else "books"
 
     Scaffold(
         modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -107,7 +117,8 @@ fun LibraryScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp, end = 28.dp, top = 8.dp, bottom = 16.dp
-                ),                verticalArrangement = Arrangement.spacedBy(0.dp)
+                ),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 // Header
                 item(key = "library_header") {
@@ -122,7 +133,7 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             Text(
-                                text = "books ${allBooks.size}",
+                                text = "${matchingBooks.size} $bookCountLabel",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -135,6 +146,26 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
+                }
+
+                item(key = "library_search") {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        label = { Text("Search by title or room") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                TextButton(onClick = { searchQuery = "" }) {
+                                    Text("Clear")
+                                }
+                            }
+                        }
+                    )
                 }
 
                 if (allBooks.isEmpty()) {
@@ -164,8 +195,34 @@ fun LibraryScreen(
                             }
                         }
                     }
+                } else if (matchingBooks.isEmpty()) {
+                    item(key = "no_matching_books") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "No matching books",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Try another title or room name.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 } else {
-                    items(allBooks, key = { it.bookId }) { book ->
+                    items(matchingBooks, key = { it.bookId }) { book ->
                         LibraryBookCard(
                             book = book,
                             onClick = {
@@ -175,7 +232,8 @@ fun LibraryScreen(
                                         roomId = "",
                                         title = book.bookTitle,
                                         documentUri = book.documentUri,
-                                        addedAt = book.addedAt
+                                        addedAt = book.addedAt,
+                                        isShared = book.documentUri.startsWith("shared://")
                                     )
                                 )
                             }

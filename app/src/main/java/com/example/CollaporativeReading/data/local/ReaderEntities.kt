@@ -90,17 +90,9 @@ data class BookReadingProgressEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis()
 )
 
-/** A local freehand stroke stored as normalized page coordinates for stable zooming. */
+/** A device-local stroke keyed by book ID, including books that only exist in the cloud. */
 @Entity(
     tableName = "freehand_strokes",
-    foreignKeys = [
-        ForeignKey(
-            entity = RoomBookEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["book_id"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
     indices = [Index(value = ["book_id", "page_number"])]
 )
 data class FreehandStrokeEntity(

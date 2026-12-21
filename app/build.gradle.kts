@@ -39,6 +39,11 @@ android {
             "SUPABASE_PUBLISHABLE_KEY",
             localConfig.getProperty("supabase.publishableKey", "").asBuildConfigLiteral()
         )
+        buildConfigField(
+            "String",
+            "CLOUDFLARE_WORKER_URL",
+            localConfig.getProperty("cloudflare.workerUrl", "").asBuildConfigLiteral()
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

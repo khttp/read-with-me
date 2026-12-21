@@ -25,5 +25,7 @@ interface AuthRepository {
 
     suspend fun updateDisplayName(displayName: String)
 
+    suspend fun currentAccessToken(): String? = null
+
     suspend fun signOut()
 }

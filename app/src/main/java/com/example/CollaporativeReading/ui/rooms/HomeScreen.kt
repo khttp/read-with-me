@@ -18,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,15 +28,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
+import android.util.Log
+import com.example.CollaporativeReading.BuildConfig
 import com.example.CollaporativeReading.R
 import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.model.UserProfile
 import com.example.CollaporativeReading.domain.repository.RoomRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class HomeTab { ROOMS, LIBRARY, PROFILE }
+private const val HOME_SCREEN_LOG_TAG = "HomeScreen"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +52,7 @@ fun HomeScreen(
     lastOpenedDocumentUri: String?,
     profile: UserProfile? = null,
     guestMode: Boolean = false,
+    sharedRoomsEnabled: Boolean = !guestMode,
     darkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
     onRequestSignIn: (() -> Unit)? = null,
@@ -52,6 +60,7 @@ fun HomeScreen(
     onSignOut: (() -> Unit)? = null,
     onOpenBook: (ReadingBook) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val tab = HomeTab.entries[selectedTab]
 
@@ -60,10 +69,29 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     var showCreateDialog by remember { mutableStateOf(false) }
     var roomName by remember { mutableStateOf("") }
+    var showJoinDialog by remember { mutableStateOf(false) }
+    var roomCode by remember { mutableStateOf("") }
+    var joinError by remember { mutableStateOf<String?>(null) }
     var selectedRoomId by remember { mutableStateOf<String?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var profileName by remember(profile?.displayName) { mutableStateOf(profile?.displayName.orEmpty()) }
     var profileError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(repository, selectedTab, selectedRoomId) {
+        try {
+            repository.refresh()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (BuildConfig.DEBUG) {
+                Log.e(HOME_SCREEN_LOG_TAG, "Room data refresh failed", error)
+            }
+            Toast.makeText(
+                context,
+                error.message ?: "Cloud data could not be refreshed.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     // Back from room detail goes to rooms list, not outside the app
     BackHandler(enabled = selectedRoomId != null) { selectedRoomId = null }
@@ -148,6 +176,11 @@ fun HomeScreen(
                 onToggleTheme = onToggleTheme,
                 innerPadding = innerPadding,
                 onRoomClick = { selectedRoomId = it },
+                onJoinRoom = if (sharedRoomsEnabled && !guestMode) {
+                    { showJoinDialog = true; roomCode = ""; joinError = null }
+                } else {
+                    null
+                },
                 onEditProfile = {
                     profileName = profile?.displayName.orEmpty()
                     profileError = null
@@ -191,7 +224,11 @@ fun HomeScreen(
                         shape = RoundedCornerShape(14.dp)
                     )
                     Text(
-                        text = "A short shareable room code will be generated automatically.",
+                        text = if (sharedRoomsEnabled) {
+                            "This room will be shared with your account and its members."
+                        } else {
+                            "This room and its books will be saved on this device."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -204,9 +241,21 @@ fun HomeScreen(
                         val name = roomName.trim()
                         if (name.isNotEmpty()) {
                             scope.launch {
-                                val room = repository.createRoom(name)
-                                selectedRoomId = room.id
-                                showCreateDialog = false
+                                try {
+                                    val room = repository.createRoom(name)
+                                    selectedRoomId = room.id
+                                    showCreateDialog = false
+                                } catch (error: Exception) {
+                                    if (error is CancellationException) throw error
+                                    if (BuildConfig.DEBUG) {
+                                        Log.e(HOME_SCREEN_LOG_TAG, "Room creation failed", error)
+                                    }
+                                    Toast.makeText(
+                                        context,
+                                        error.message ?: "The room could not be created.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         }
                     }
@@ -214,6 +263,54 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showJoinDialog) {
+        AlertDialog(
+            onDismissRequest = { showJoinDialog = false },
+            title = { Text("Join a shared room") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = roomCode,
+                        onValueChange = { roomCode = it.uppercase().take(9) },
+                        label = { Text("Room code") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    joinError?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = roomCode.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val room = repository.joinRoomByCode(roomCode)
+                                selectedRoomId = room.id
+                                showJoinDialog = false
+                            } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                joinError = error.message ?: "Could not join this room."
+                                if (BuildConfig.DEBUG) {
+                                    Log.e(HOME_SCREEN_LOG_TAG, "Joining room failed", error)
+                                }
+                            }
+                        }
+                    }
+                ) { Text("Join") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJoinDialog = false }) { Text("Cancel") }
             }
         )
     }

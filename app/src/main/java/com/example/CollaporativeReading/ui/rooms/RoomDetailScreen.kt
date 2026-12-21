@@ -90,8 +90,12 @@ internal fun RoomDetailScreen(
                 )
             }
             scope.launch {
-                val title = withContext(Dispatchers.IO) { documentDisplayName(context, uri) }
-                repository.addBook(room.id, title, uri.toString())
+                try {
+                    val title = withContext(Dispatchers.IO) { documentDisplayName(context, uri) }
+                    repository.addBook(room.id, title, uri.toString())
+                } catch (error: Exception) {
+                    showRoomError(context, error.message ?: "The PDF could not be added.")
+                }
             }
         }
     }
@@ -132,20 +136,22 @@ internal fun RoomDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            roomNameDraft = room.name
-                            showRenameDialog = true
-                        },
-                        modifier = Modifier.semantics { contentDescription = "Rename room" }
-                    ) {
-                        Icon(painterResource(R.drawable.ic_draw), contentDescription = null)
-                    }
-                    IconButton(
-                        onClick = { showDeleteRoomDialog = true },
-                        modifier = Modifier.semantics { contentDescription = "Delete room" }
-                    ) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = null)
+                    if (room.canManage) {
+                        IconButton(
+                            onClick = {
+                                roomNameDraft = room.name
+                                showRenameDialog = true
+                            },
+                            modifier = Modifier.semantics { contentDescription = "Rename room" }
+                        ) {
+                            Icon(painterResource(R.drawable.ic_draw), contentDescription = null)
+                        }
+                        IconButton(
+                            onClick = { showDeleteRoomDialog = true },
+                            modifier = Modifier.semantics { contentDescription = "Delete room" }
+                        ) {
+                            Icon(painterResource(R.drawable.ic_delete), contentDescription = null)
+                        }
                     }
                 }
             )
@@ -177,7 +183,7 @@ internal fun RoomDetailScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "Room code",
+                                text = if (room.isShared) "Shared room code" else "Room code",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -331,17 +337,19 @@ internal fun RoomDetailScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(
-                                onClick = { bookToRemove = book },
-                                modifier = Modifier.semantics {
-                                    contentDescription = "Remove ${book.title}"
+                            if (book.canRemove) {
+                                IconButton(
+                                    onClick = { bookToRemove = book },
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Remove ${book.title}"
+                                    }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_delete),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_delete),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
@@ -369,8 +377,12 @@ internal fun RoomDetailScreen(
                     onClick = {
                         val newName = roomNameDraft.trim()
                         scope.launch {
-                            repository.renameRoom(room.id, newName)
-                            showRenameDialog = false
+                            try {
+                                repository.renameRoom(room.id, newName)
+                                showRenameDialog = false
+                            } catch (error: Exception) {
+                                showRoomError(context, error.message ?: "The room could not be renamed.")
+                            }
                         }
                     }
                 ) { Text("Save") }
@@ -386,15 +398,21 @@ internal fun RoomDetailScreen(
             onDismissRequest = { showDeleteRoomDialog = false },
             title = { Text("Delete room?") },
             text = {
-                Text("This removes the room, its book entries, and their saved reading progress. PDF files on your device are not deleted.")
+                Text(
+                    "This removes the room and its saved progress. Shared PDFs are deleted for all members; original files on your device remain."
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         scope.launch {
-                            repository.deleteRoom(room.id)
-                            showDeleteRoomDialog = false
-                            onBack()
+                            try {
+                                repository.deleteRoom(room.id)
+                                showDeleteRoomDialog = false
+                                onBack()
+                            } catch (error: Exception) {
+                                showRoomError(context, error.message ?: "The room could not be deleted.")
+                            }
                         }
                     }
                 ) { Text("Delete") }
@@ -410,14 +428,24 @@ internal fun RoomDetailScreen(
             onDismissRequest = { bookToRemove = null },
             title = { Text("Remove book?") },
             text = {
-                Text("Remove ${book.title} from this room? The PDF file on your device will remain.")
+                Text(
+                    if (book.isShared) {
+                        "Remove ${book.title} from this room? Its shared PDF will be deleted for all members; the original local file remains."
+                    } else {
+                        "Remove ${book.title} from this room? The PDF file on your device will remain."
+                    }
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         scope.launch {
-                            repository.removeBook(book.id)
-                            bookToRemove = null
+                            try {
+                                repository.removeBook(book.id)
+                                bookToRemove = null
+                            } catch (error: Exception) {
+                                showRoomError(context, error.message ?: "The book could not be removed.")
+                            }
                         }
                     }
                 ) { Text("Remove") }
@@ -444,4 +472,8 @@ internal fun copyRoomCode(context: Context, roomCode: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("Room code", roomCode))
     Toast.makeText(context, "Room code copied", Toast.LENGTH_SHORT).show()
+}
+
+private fun showRoomError(context: Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 }

@@ -93,6 +93,9 @@ class SupabaseAuthRepository private constructor(
         }
     }
 
+    override suspend fun currentAccessToken(): String? =
+        client.auth.currentAccessTokenOrNull()
+
     override suspend fun signOut() {
         client.auth.signOut()
     }

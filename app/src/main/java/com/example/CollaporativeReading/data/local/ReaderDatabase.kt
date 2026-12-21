@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BookReadingProgressEntity::class,
         FreehandStrokeEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class ReaderDatabase : RoomDatabase() {
@@ -41,7 +41,8 @@ abstract class ReaderDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10,
+                    MIGRATION_10_11
                 ).build().also { instance = it }
             }
 
@@ -169,6 +170,36 @@ abstract class ReaderDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE `book_reading_progress` " +
                         "ADD COLUMN `page_count` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE `freehand_strokes_new` (" +
+                        "`id` TEXT NOT NULL, `book_id` TEXT NOT NULL, " +
+                        "`page_number` INTEGER NOT NULL, `points` TEXT NOT NULL, " +
+                        "`stroke_color` INTEGER NOT NULL, " +
+                        "`stroke_width_ratio` REAL NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL, `undone_at` INTEGER, " +
+                        "PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "INSERT INTO `freehand_strokes_new` " +
+                        "(`id`, `book_id`, `page_number`, `points`, `stroke_color`, " +
+                        "`stroke_width_ratio`, `created_at`, `undone_at`) " +
+                        "SELECT `id`, `book_id`, `page_number`, `points`, `stroke_color`, " +
+                        "`stroke_width_ratio`, `created_at`, `undone_at` " +
+                        "FROM `freehand_strokes`"
+                )
+                db.execSQL("DROP TABLE `freehand_strokes`")
+                db.execSQL(
+                    "ALTER TABLE `freehand_strokes_new` RENAME TO `freehand_strokes`"
+                )
+                db.execSQL(
+                    "CREATE INDEX `index_freehand_strokes_book_id_page_number` " +
+                        "ON `freehand_strokes` (`book_id`, `page_number`)"
                 )
             }
         }

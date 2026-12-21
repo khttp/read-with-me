@@ -1,3 +1,4 @@
 # Copy these into your ignored local.properties file, alongside sdk.dir.
 supabase.url=https://YOUR_PROJECT_REF.supabase.co
 supabase.publishableKey=sb_publishable_YOUR_PUBLIC_KEY
+cloudflare.workerUrl=https://read-with-me-storage.YOUR_SUBDOMAIN.workers.dev
