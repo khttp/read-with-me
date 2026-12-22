@@ -41,3 +41,7 @@ The Android app sends shared-room requests to this Worker. It validates the Supa
 - Reading progress, comments, and annotations are still device-local and are not synchronized in this first cloud layer.
 - Updates made by other members appear after the room or library is reopened; this first layer does not use realtime subscriptions.
 - Cloud room metadata and PDF operations are isolated behind `CloudLibraryProvider`; replacing the cloud backend does not require changing Compose screens or the local repository.
+
+## Worker provider boundaries
+
+`src/providers.ts` is the Worker composition point. Authentication, room/book metadata, and PDF object storage are exposed through separate interfaces; the current adapters use Supabase Auth/Postgres and Cloudflare R2. Replacing one backend means implementing its interface and changing the composition there, while the route handlers keep their existing API behavior.

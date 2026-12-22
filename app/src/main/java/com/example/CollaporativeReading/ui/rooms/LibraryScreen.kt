@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.example.CollaporativeReading.domain.model.BookWithProgress
 import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.repository.RoomRepository
-import com.example.CollaporativeReading.ui.components.AppLogo
+import com.example.CollaporativeReading.ui.components.AppPageTitle
 import com.example.CollaporativeReading.ui.reader.BookCoverImage
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -93,16 +93,7 @@ fun LibraryScreen(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AppLogo(Modifier.size(32.dp))
-                        Text(
-                            text = "My Library",
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                    }
+                    AppPageTitle(pageTitle = "My Library")
                 }
             )
         }

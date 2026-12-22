@@ -37,6 +37,7 @@ import com.example.CollaporativeReading.R
 import com.example.CollaporativeReading.domain.model.ReadingRoom
 import com.example.CollaporativeReading.domain.model.UserProfile
 import com.example.CollaporativeReading.ui.components.AppLogo
+import com.example.CollaporativeReading.ui.components.AppPageTitle
 import com.example.CollaporativeReading.ui.theme.ThemeToggleButton
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,18 +65,7 @@ internal fun RoomsTabContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AppLogo(Modifier.size(36.dp))
-                    Text(
-                        text = "Rooms",
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                AppPageTitle(pageTitle = "Rooms", logoSize = 36.dp)
                 ThemeToggleButton(darkTheme = darkTheme, onToggle = onToggleTheme)
             }
         }

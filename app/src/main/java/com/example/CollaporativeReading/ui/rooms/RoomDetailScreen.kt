@@ -57,7 +57,7 @@ import com.example.CollaporativeReading.R
 import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.model.ReadingRoom
 import com.example.CollaporativeReading.domain.repository.RoomRepository
-import com.example.CollaporativeReading.ui.components.AppLogo
+import com.example.CollaporativeReading.ui.components.AppPageTitle
 import com.example.CollaporativeReading.ui.reader.BookCoverImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,20 +121,7 @@ internal fun RoomDetailScreen(
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
                     }
                 },
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppLogo(Modifier.size(28.dp))
-                        Text(
-                            text = room.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
+                title = { AppPageTitle(pageTitle = room.name, logoSize = 28.dp) },
                 actions = {
                     if (room.canManage) {
                         IconButton(

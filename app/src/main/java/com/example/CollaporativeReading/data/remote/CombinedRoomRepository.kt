@@ -16,8 +16,7 @@ class CombinedRoomRepository(
     private val cloud: CloudLibraryProvider?
 ) : RoomRepository {
     override suspend fun refresh() {
-        local.refresh()
-        cloud?.refresh()
+        if (cloud == null) local.refresh() else cloud.refresh()
     }
 
     override fun observeRooms(): Flow<List<ReadingRoom>> =

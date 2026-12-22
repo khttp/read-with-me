@@ -1,3 +1,5 @@
 <resources>
-    <string name="app_name">Collaborative Reading</string>
+    <string name="app_name">مُسامر — Musamer</string>
+    <!-- Localize this in-app brand label when adding translated resources. -->
+    <string name="app_brand_name">Musamer</string>
 </resources>

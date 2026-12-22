@@ -28,7 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.CollaporativeReading.domain.model.UserProfile
-import com.example.CollaporativeReading.ui.components.AppLogo
+import com.example.CollaporativeReading.ui.components.AppPageTitle
 import com.example.CollaporativeReading.ui.theme.ThemeToggleButton
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,18 +53,7 @@ internal fun ProfileTabContent(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AppLogo(Modifier.size(32.dp))
-                        Text(
-                            text = "Profile",
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                    }
-                },
+                title = { AppPageTitle(pageTitle = "Profile") },
                 actions = {
                     ThemeToggleButton(darkTheme = darkTheme, onToggle = onToggleTheme)
                 }

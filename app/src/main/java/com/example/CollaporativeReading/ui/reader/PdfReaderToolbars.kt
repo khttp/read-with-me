@@ -32,11 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.CollaporativeReading.R
+import com.example.CollaporativeReading.ui.components.AppBrandNameText
 import com.example.CollaporativeReading.ui.components.AppLogo
 
 @Composable
@@ -66,6 +68,12 @@ internal fun ReaderTopBar(
                 }
                 AppLogo(Modifier.size(28.dp))
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    AppBrandNameText(
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = bookTitle.ifBlank { "Document" },
                         style = MaterialTheme.typography.titleMedium,
@@ -199,6 +207,12 @@ internal fun DrawingTopBar(
                 AppLogo(Modifier.size(28.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    AppBrandNameText(
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text("Drawing", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = "Page ${pageNumber + 1} of ${pageCount.takeIf { it > 0 } ?: "…"}",

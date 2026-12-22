@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.CollaporativeReading.BuildConfig
@@ -48,8 +50,11 @@ import com.example.CollaporativeReading.domain.model.UserProfile
 import com.example.CollaporativeReading.domain.repository.AuthRepository
 import com.example.CollaporativeReading.domain.repository.AuthState
 import com.example.CollaporativeReading.domain.repository.SignUpResult
+import com.example.CollaporativeReading.ui.components.AppBrandNameText
 import com.example.CollaporativeReading.ui.reader.PdfReaderScreen
+import com.example.CollaporativeReading.ui.components.LaunchSplashScreen
 import com.example.CollaporativeReading.ui.theme.ThemeToggleButton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,14 +73,22 @@ fun AuthGate(
     val scope = rememberCoroutineScope()
     var offlineMode by rememberSaveable { mutableStateOf(false) }
     var profileOverride by remember { mutableStateOf<UserProfile?>(null) }
+    var startupDelayElapsed by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(2_000)
+        startupDelayElapsed = true
+    }
 
     when {
+        !startupDelayElapsed -> LaunchSplashScreen()
         offlineMode || repository == null -> PdfReaderScreen(
             guestMode = true,
             darkTheme = darkTheme,
             onToggleTheme = onToggleTheme,
             onRequestSignIn = if (repository == null) null else { { offlineMode = false } }
         )
+        authState is AuthState.Loading -> LaunchSplashScreen()
         authState is AuthState.SignedIn -> {
             val currentProfile = (authState as AuthState.SignedIn).profile
             val profile = profileOverride?.takeIf { it.id == currentProfile.id } ?: currentProfile
@@ -155,12 +168,17 @@ private fun AuthScreen(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_launcher_foreground),
-                    contentDescription = "Collaborative Reading",
+                    contentDescription = stringResource(R.string.app_brand_name),
                     tint = Color.Unspecified,
                     modifier = Modifier.fillMaxSize().padding(4.dp)
                 )
             }
             Spacer(Modifier.height(16.dp))
+            AppBrandNameText(
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = if (isCreatingAccount) "Create your account" else "Welcome back",
                 style = MaterialTheme.typography.headlineMedium,

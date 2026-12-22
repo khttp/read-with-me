@@ -5,7 +5,6 @@ import com.example.CollaporativeReading.domain.model.BookWithProgress
 import com.example.CollaporativeReading.domain.model.ReadingBook
 import com.example.CollaporativeReading.domain.model.ReadingRoom
 import com.example.CollaporativeReading.domain.repository.CloudLibraryProvider
-import com.example.CollaporativeReading.domain.repository.RoomRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -42,6 +41,18 @@ class CombinedRoomRepositoryTest {
         assertEquals(listOf(localBook), repository.observeAllBooksWithProgress().first())
     }
 
+    @Test
+    fun signedInRefreshDoesNotRefreshHiddenLocalData() = runBlocking {
+        val local = FakeLibrary(emptyList(), emptyList())
+        val cloud = FakeLibrary(emptyList(), emptyList())
+        val repository = CombinedRoomRepository(local, cloud)
+
+        repository.refresh()
+
+        assertEquals(0, local.refreshCalls)
+        assertEquals(1, cloud.refreshCalls)
+    }
+
     private fun book(id: String, title: String) = BookWithProgress(
         bookId = id,
         bookTitle = title,
@@ -56,6 +67,12 @@ class CombinedRoomRepositoryTest {
         private val rooms: List<ReadingRoom>,
         private val books: List<BookWithProgress>
     ) : CloudLibraryProvider {
+        var refreshCalls = 0
+
+        override suspend fun refresh() {
+            refreshCalls++
+        }
+
         override fun observeRooms(): Flow<List<ReadingRoom>> = flowOf(rooms)
         override suspend fun createRoom(name: String): ReadingRoom = error("Unused in test")
         override suspend fun joinRoomByCode(code: String): ReadingRoom = error("Unused in test")
