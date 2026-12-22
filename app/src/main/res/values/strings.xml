@@ -2,4 +2,6 @@
     <string name="app_name">Musamer</string>
     <!-- Localize this in-app brand label when adding translated resources. -->
     <string name="app_brand_name">Musamer</string>
+    <string name="hide_annotations">Hide annotations</string>
+    <string name="show_annotations">Show annotations</string>
 </resources>

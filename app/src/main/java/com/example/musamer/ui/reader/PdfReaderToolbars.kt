@@ -46,10 +46,16 @@ internal fun ReaderTopBar(
     bookTitle: String,
     pageNumber: Int,
     pageCount: Int,
+    showAnnotations: Boolean,
+    onToggleAnnotations: () -> Unit,
     onOpenHome: () -> Unit,
     onAddComment: () -> Unit,
     onToggleDrawing: () -> Unit
 ) {
+    val annotationVisibilityDescription = stringResource(
+        if (showAnnotations) R.string.hide_annotations else R.string.show_annotations
+    )
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -93,6 +99,21 @@ internal fun ReaderTopBar(
                     modifier = Modifier.semantics { contentDescription = "Add page comment" }
                 ) {
                     Icon(painterResource(R.drawable.ic_comment), contentDescription = null)
+                }
+                IconButton(
+                    onClick = onToggleAnnotations,
+                    modifier = Modifier.semantics {
+                        contentDescription = annotationVisibilityDescription
+                    }
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (showAnnotations) R.drawable.ic_visibility
+                            else R.drawable.ic_visibility_off
+                        ),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 IconButton(
                     onClick = onToggleDrawing,

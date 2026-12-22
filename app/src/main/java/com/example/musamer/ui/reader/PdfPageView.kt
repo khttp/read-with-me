@@ -70,6 +70,7 @@ internal fun PdfPage(
     horizontalScroll: ScrollState,
     horizontalPanningEnabled: Boolean,
     drawingMode: Boolean,
+    showAnnotations: Boolean,
     highlighterMode: Boolean,
     eraserMode: Boolean,
     penColor: Int,
@@ -254,12 +255,14 @@ internal fun PdfPage(
                         Modifier.fillMaxSize()
                     }
                     Canvas(modifier = drawingModifier) {
-                        savedStrokes.filter { it.undoneAt == null }.forEach { stroke ->
-                            drawFreehandStroke(
-                                points = decodePoints(stroke.points),
-                                color = stroke.strokeColor,
-                                widthRatio = stroke.strokeWidthRatio
-                            )
+                        if (showAnnotations) {
+                            savedStrokes.filter { it.undoneAt == null }.forEach { stroke ->
+                                drawFreehandStroke(
+                                    points = decodePoints(stroke.points),
+                                    color = stroke.strokeColor,
+                                    widthRatio = stroke.strokeWidthRatio
+                                )
+                            }
                         }
                         if (eraserMode) {
                             activeStroke.forEach { point ->

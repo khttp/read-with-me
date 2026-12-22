@@ -103,6 +103,7 @@ fun PdfReaderScreen(
     var goToPageDialogVisible by rememberSaveable { mutableStateOf(false) }
     var goToPageInput by rememberSaveable { mutableStateOf("") }
     var drawingMode by remember { mutableStateOf(false) }
+    var showAnnotations by rememberSaveable { mutableStateOf(true) }
     var highlighterMode by remember { mutableStateOf(false) }
     var eraserMode by remember { mutableStateOf(false) }
     var penColor by remember { mutableIntStateOf(FREEHAND_STROKE_COLOR) }
@@ -278,6 +279,7 @@ fun PdfReaderScreen(
                     zoom = zoom,
                     controlsVisible = controlsVisible,
                     drawingMode = drawingMode,
+                    showAnnotations = showAnnotations,
                     highlighterMode = highlighterMode,
                     eraserMode = eraserMode,
                     penColor = penColor,
@@ -348,6 +350,8 @@ fun PdfReaderScreen(
                             bookTitle = activeBookTitle,
                             pageNumber = pageNumber,
                             pageCount = pageCount,
+                            showAnnotations = showAnnotations,
+                            onToggleAnnotations = { showAnnotations = !showAnnotations },
                             onOpenHome = {
                                 drawingMode = false
                                 eraserMode = false
