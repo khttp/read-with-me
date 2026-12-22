@@ -47,6 +47,7 @@ internal fun ReaderTopBar(
     pageNumber: Int,
     pageCount: Int,
     showAnnotations: Boolean,
+    canEdit: Boolean,
     onToggleAnnotations: () -> Unit,
     onOpenHome: () -> Unit,
     onAddComment: () -> Unit,
@@ -94,11 +95,13 @@ internal fun ReaderTopBar(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = onAddComment,
-                    modifier = Modifier.semantics { contentDescription = "Add page comment" }
-                ) {
-                    Icon(painterResource(R.drawable.ic_comment), contentDescription = null)
+                if (canEdit) {
+                    IconButton(
+                        onClick = onAddComment,
+                        modifier = Modifier.semantics { contentDescription = "Add page comment" }
+                    ) {
+                        Icon(painterResource(R.drawable.ic_comment), contentDescription = null)
+                    }
                 }
                 IconButton(
                     onClick = onToggleAnnotations,
@@ -115,17 +118,19 @@ internal fun ReaderTopBar(
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                IconButton(
-                    onClick = onToggleDrawing,
-                    modifier = Modifier.semantics {
-                        contentDescription = "Open pen and highlighter tools"
+                if (canEdit) {
+                    IconButton(
+                        onClick = onToggleDrawing,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Open pen and highlighter tools"
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_draw),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_draw),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))

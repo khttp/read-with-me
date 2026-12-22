@@ -4,7 +4,7 @@ The Android app sends shared-room requests to this Worker. It validates the Supa
 
 ## Initial setup
 
-1. Run `database/sql/V1__create_profiles.sql`, `database/sql/V2__create_shared_rooms_and_books.sql`, `database/sql/V3__create_shared_comments_and_highlights.sql`, and `database/sql/V4__support_shared_pen_strokes.sql` in the Supabase SQL editor.
+1. Run `database/sql/V1__create_profiles.sql`, `database/sql/V2__create_shared_rooms_and_books.sql`, `database/sql/V3__create_shared_comments_and_highlights.sql`, `database/sql/V4__support_shared_pen_strokes.sql`, `database/sql/V5__usernames_room_invitations_and_roles.sql`, and `database/sql/V6__grant_worker_profile_access.sql` in the Supabase SQL editor.
 2. Create the private R2 bucket:
 
    ```sh
@@ -40,6 +40,7 @@ The Android app sends shared-room requests to this Worker. It validates the Supa
 - PDFs are downloaded into the app cache before opening in PDFium. Deleting a shared room removes its cloud PDFs for all members; deleting a book is allowed to its uploader or the room owner.
 - Shared-room comments and new pen/highlighter strokes sync through the Worker. Authors can edit/delete their own comments and strokes; reading progress stays device-local. Pen strokes already saved locally for shared PDFs remain on that device.
 - Shared comments and highlights refresh every 10 seconds while a shared PDF is open; this uses polling rather than realtime subscriptions.
+- Profiles use unique usernames. Room owners can invite users by username; invitees must accept. Joining with a room code submits a request that an owner must approve. Only owners can post shared comments; only the room creator can promote or remove co-owners.
 - Cloud room metadata and PDF operations are isolated behind `CloudLibraryProvider`; replacing the cloud backend does not require changing Compose screens or the local repository.
 
 ## Worker provider boundaries

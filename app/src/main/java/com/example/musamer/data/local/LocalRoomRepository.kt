@@ -3,6 +3,7 @@ package com.example.musamer.data.local
 import com.example.musamer.domain.model.BookWithProgress
 import com.example.musamer.domain.model.ReadingRoom
 import com.example.musamer.domain.model.ReadingBook
+import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.repository.RoomRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -25,10 +26,10 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
         return room.toDomain()
     }
 
-    override suspend fun joinRoomByCode(code: String): ReadingRoom {
+    override suspend fun joinRoomByCode(code: String): RoomCodeJoinResult {
         val room = readerDao.getReadingRoomByCode(code.trim().uppercase())
             ?: error("No room with that code exists on this device.")
-        return room.toDomain()
+        return RoomCodeJoinResult.Joined(room.toDomain())
     }
 
     private suspend fun generateUniqueRoomCode(): String {

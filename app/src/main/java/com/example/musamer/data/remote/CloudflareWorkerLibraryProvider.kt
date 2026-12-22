@@ -7,6 +7,10 @@ import com.example.musamer.domain.model.FreehandStroke
 import com.example.musamer.domain.model.PageComment
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
+import com.example.musamer.domain.model.RoomCodeJoinResult
+import com.example.musamer.domain.model.PendingRoomInvitations
+import com.example.musamer.domain.model.RoomInvitation
+import com.example.musamer.domain.model.RoomMember
 import com.example.musamer.domain.repository.CloudLibraryProvider
 import com.example.musamer.domain.repository.SharedRoomAnnotationsRepository
 import com.example.musamer.domain.repository.SharedStrokeType
@@ -72,16 +76,13 @@ class CloudflareWorkerLibraryProvider(
         return room
     }
 
-    override suspend fun joinRoomByCode(code: String): ReadingRoom {
-        val room = toRoom(
-            requestObject(
+    override suspend fun joinRoomByCode(code: String): RoomCodeJoinResult {
+        val response = requestObject(
                 "POST",
                 "/v1/rooms/join",
                 JSONObject().put("code", code.trim().uppercase())
             )
-        )
-        rooms.update { current -> listOf(room) + current.filterNot { it.id == room.id } }
-        return room
+        return RoomCodeJoinResult.ApprovalRequested(response.getString("room_name"))
     }
 
     override suspend fun renameRoom(roomId: String, newName: String) {
@@ -152,6 +153,71 @@ class CloudflareWorkerLibraryProvider(
             state.update { current -> current.filterNot { it.id == bookId } }
         }
         allBooks.update { current -> current.filterNot { it.bookId == bookId } }
+    }
+
+    override suspend fun inviteRoomUser(roomId: String, username: String) {
+        requestObject(
+            "POST",
+            "/v1/rooms/${roomId.remoteId()}/invitations",
+            JSONObject().put("username", username.trim().lowercase())
+        )
+    }
+
+    override suspend fun listRoomMembers(roomId: String): List<RoomMember> =
+        requestArray("GET", "/v1/rooms/${roomId.remoteId()}/members")
+            .asArray()
+            .map { member ->
+                RoomMember(
+                    userId = member.getString("id"),
+                    username = member.getString("username"),
+                    displayName = member.getString("display_name"),
+                    role = member.getString("role"),
+                    isCreator = member.optBoolean("is_creator", false)
+                )
+            }
+
+    override suspend fun listPendingRoomInvitations(): PendingRoomInvitations {
+        val response = requestObject("GET", "/v1/invitations")
+        fun parseInvitations(key: String, usernameKey: String): List<RoomInvitation> =
+            response.optJSONArray(key)?.let { array ->
+                List(array.length()) { index ->
+                    val invitation = array.getJSONObject(index)
+                    RoomInvitation(
+                        id = invitation.getString("id"),
+                        roomId = "${CombinedRoomRepository.SHARED_ID_PREFIX}${invitation.getString("room_id")}",
+                        roomName = invitation.optString("room_name"),
+                        requestType = invitation.getString("request_type"),
+                        otherUsername = invitation.optString(usernameKey, "unknown")
+                    )
+                }
+            }.orEmpty()
+        return PendingRoomInvitations(
+            incoming = parseInvitations("incoming", "inviter_username"),
+            joinRequests = parseInvitations("join_requests", "inviter_username")
+        )
+    }
+
+    override suspend fun respondToRoomInvitation(invitationId: String, accept: Boolean) {
+        requestObject(
+            "PATCH",
+            "/v1/invitations/$invitationId",
+            JSONObject().put("action", if (accept) "accept" else "decline")
+        )
+    }
+
+    override suspend fun setRoomMemberOwner(roomId: String, userId: String, isOwner: Boolean) {
+        requestObject(
+            "PATCH",
+            "/v1/rooms/${roomId.remoteId()}/members/${userId.remoteId()}/role",
+            JSONObject().put("role", if (isOwner) "owner" else "member")
+        )
+    }
+
+    override suspend fun removeRoomMember(roomId: String, userId: String) {
+        requestObject(
+            "DELETE",
+            "/v1/rooms/${roomId.remoteId()}/members/${userId.remoteId()}"
+        )
     }
 
     override suspend fun resolveDocumentUri(documentUri: String): String {
@@ -438,7 +504,8 @@ class CloudflareWorkerLibraryProvider(
             name = json.getString("name"),
             createdAt = parseTimestamp(json.optString("created_at")),
             isShared = true,
-            canManage = json.optBoolean("is_owner", false)
+            canManage = json.optBoolean("is_owner", false),
+            isCreator = json.optBoolean("is_creator", false)
         )
     }
 
@@ -450,7 +517,8 @@ class CloudflareWorkerLibraryProvider(
             documentUri = json.getString("document_uri"),
             addedAt = parseTimestamp(json.optString("created_at")),
             isShared = true,
-            canRemove = json.optBoolean("can_remove", false)
+            canRemove = json.optBoolean("can_remove", false),
+            canComment = json.optBoolean("can_comment", false)
         )
 
     private fun toSharedComment(json: JSONObject): PageComment {
@@ -470,7 +538,9 @@ class CloudflareWorkerLibraryProvider(
             updatedAt = parseTimestamp(json.getString("updated_at")),
             deletedAt = deletedAt,
             isShared = true,
-            canEdit = json.optBoolean("can_edit", false)
+            canEdit = json.optBoolean("can_edit", false),
+            authorDisplayName = json.optString("author_display_name", "Reader"),
+            authorUsername = json.optString("author_username")
         )
     }
 

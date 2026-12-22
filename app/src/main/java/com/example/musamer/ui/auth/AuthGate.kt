@@ -100,7 +100,13 @@ fun AuthGate(
                 cloudAuthRepository = repository,
                 onUpdateDisplayName = { name ->
                     repository.updateDisplayName(name)
-                    profileOverride = profile.copy(displayName = name.trim())
+                    val currentProfile = profileOverride?.takeIf { it.id == profile.id } ?: profile
+                    profileOverride = currentProfile.copy(displayName = name.trim())
+                },
+                onUpdateUsername = { username ->
+                    repository.updateUsername(username)
+                    val currentProfile = profileOverride?.takeIf { it.id == profile.id } ?: profile
+                    profileOverride = currentProfile.copy(username = username.trim().lowercase())
                 },
                 onSignOut = { scope.launch { repository.signOut() } }
             )

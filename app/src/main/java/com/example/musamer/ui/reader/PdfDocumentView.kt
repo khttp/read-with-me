@@ -95,7 +95,7 @@ internal fun PdfDocument(
     penColor: Int,
     highlightColor: Int,
     modifier: Modifier,
-    onCommentOnText: (Int, String) -> Unit,
+    onCommentOnText: ((Int, String) -> Unit)?,
     onOpenTextComment: (Int) -> Unit,
     onZoomTo: (Float) -> Unit,
     onScreenTap: () -> Unit,
@@ -563,7 +563,7 @@ internal fun PdfDocument(
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)
                 )
             }
-            if (!drawingMode && !selectedQuote.isNullOrBlank()) {
+            if (!drawingMode && onCommentOnText != null && !selectedQuote.isNullOrBlank()) {
                 FilledTonalButton(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(
                         start = 16.dp,
@@ -574,7 +574,7 @@ internal fun PdfDocument(
                     shape = CircleShape,
                     onClick = {
                         selectedQuote?.let { quote ->
-                            onCommentOnText(selectedQuotePage, quote)
+                            onCommentOnText.invoke(selectedQuotePage, quote)
                         }
                         clearSelection?.invoke()
                         selectedQuote = null

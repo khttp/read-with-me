@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.musamer.R
 import com.example.musamer.domain.model.ReadingRoom
+import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.ui.components.AppLogo
 import com.example.musamer.ui.components.AppPageTitle
@@ -50,9 +51,8 @@ internal fun RoomsTabContent(
     onToggleTheme: () -> Unit,
     innerPadding: PaddingValues,
     onRoomClick: (String) -> Unit,
-    onJoinRoom: (() -> Unit)?,
-    onEditProfile: () -> Unit,
-    onSignOut: (() -> Unit)?
+    pendingInvitations: PendingRoomInvitations = PendingRoomInvitations(),
+    onRespondToInvitation: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -102,15 +102,14 @@ internal fun RoomsTabContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = profile.email.ifBlank { "Signed in" },
+                                text = if (profile.username.isBlank()) profile.email.ifBlank { "Signed in" }
+                                else "@${profile.username}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        TextButton(onClick = onEditProfile) { Text("Edit") }
-                        TextButton(onClick = { onSignOut?.invoke() }) { Text("Sign out") }
                     }
                 }
             }
@@ -155,10 +154,39 @@ internal fun RoomsTabContent(
             }
         }
 
-        if (onJoinRoom != null) {
-            item(key = "join_room_action") {
-                TextButton(onClick = onJoinRoom) {
-                    Text("Join with a room code")
+        if (pendingInvitations.incoming.isNotEmpty() || pendingInvitations.joinRequests.isNotEmpty()) {
+            item(key = "pending_room_access") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Room invitations and requests", style = MaterialTheme.typography.titleSmall)
+                        (pendingInvitations.incoming + pendingInvitations.joinRequests).forEach { item ->
+                            val isJoinRequest = item.requestType == "code_request"
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (isJoinRequest) {
+                                        "@${item.otherUsername} wants to join ${item.roomName}"
+                                    } else {
+                                        "@${item.otherUsername} invited you to ${item.roomName}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { onRespondToInvitation(item.id, true) }) {
+                                    Text(if (isJoinRequest) "Approve" else "Accept")
+                                }
+                                TextButton(onClick = { onRespondToInvitation(item.id, false) }) {
+                                    Text("Decline")
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -3,6 +3,7 @@ package com.example.musamer.ui.rooms
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,8 @@ import android.util.Log
 import com.example.musamer.BuildConfig
 import com.example.musamer.R
 import com.example.musamer.domain.model.ReadingBook
+import com.example.musamer.domain.model.RoomCodeJoinResult
+import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.domain.repository.RoomRepository
 import kotlinx.coroutines.CancellationException
@@ -43,6 +46,7 @@ import kotlinx.coroutines.launch
 
 private enum class HomeTab { ROOMS, LIBRARY, PROFILE }
 private const val HOME_SCREEN_LOG_TAG = "HomeScreen"
+private val USERNAME_PATTERN = Regex("^[a-zA-Z0-9_]{3,24}$")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +61,7 @@ fun HomeScreen(
     onToggleTheme: () -> Unit = {},
     onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
+    onUpdateUsername: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onOpenBook: (ReadingBook) -> Unit
 ) {
@@ -74,12 +79,15 @@ fun HomeScreen(
     var joinError by remember { mutableStateOf<String?>(null) }
     var selectedRoomId by remember { mutableStateOf<String?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var pendingRoomInvitations by remember { mutableStateOf(PendingRoomInvitations()) }
     var profileName by remember(profile?.displayName) { mutableStateOf(profile?.displayName.orEmpty()) }
+    var profileUsername by remember(profile?.username) { mutableStateOf(profile?.username.orEmpty()) }
     var profileError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(repository, selectedTab, selectedRoomId) {
         try {
             repository.refresh()
+            pendingRoomInvitations = repository.listPendingRoomInvitations()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (BuildConfig.DEBUG) {
@@ -156,13 +164,21 @@ fun HomeScreen(
             if (tab == HomeTab.ROOMS) {
                 ExtendedFloatingActionButton(
                     onClick = {
-                        roomName = ""
-                        showCreateDialog = true
+                        if (sharedRoomsEnabled && !guestMode) {
+                            roomCode = ""
+                            joinError = null
+                            showJoinDialog = true
+                        } else {
+                            roomName = ""
+                            showCreateDialog = true
+                        }
                     },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = { Text("Create room") }
+                    text = {
+                        Text(if (sharedRoomsEnabled && !guestMode) "Join room" else "Create room")
+                    }
                 )
             }
         }
@@ -176,17 +192,28 @@ fun HomeScreen(
                 onToggleTheme = onToggleTheme,
                 innerPadding = innerPadding,
                 onRoomClick = { selectedRoomId = it },
-                onJoinRoom = if (sharedRoomsEnabled && !guestMode) {
-                    { showJoinDialog = true; roomCode = ""; joinError = null }
-                } else {
-                    null
-                },
-                onEditProfile = {
-                    profileName = profile?.displayName.orEmpty()
-                    profileError = null
-                    showProfileDialog = true
-                },
-                onSignOut = onSignOut
+                pendingInvitations = pendingRoomInvitations,
+                onRespondToInvitation = { invitationId, accept ->
+                    scope.launch {
+                        try {
+                            repository.respondToRoomInvitation(invitationId, accept)
+                            repository.refresh()
+                            pendingRoomInvitations = repository.listPendingRoomInvitations()
+                            Toast.makeText(
+                                context,
+                                if (accept) "Room access updated." else "Invitation declined.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                            Toast.makeText(
+                                context,
+                                error.message ?: "The invitation could not be updated.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
             )
             HomeTab.LIBRARY -> LibraryScreen(
                 repository = repository,
@@ -202,6 +229,7 @@ fun HomeScreen(
                 innerPadding = innerPadding,
                 onEditProfile = {
                     profileName = profile?.displayName.orEmpty()
+                    profileUsername = profile?.username.orEmpty()
                     profileError = null
                     showProfileDialog = true
                 },
@@ -280,6 +308,11 @@ fun HomeScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp)
                     )
+                    Text(
+                        "The room owner must approve your request before you join.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     joinError?.let {
                         Text(
                             text = it,
@@ -295,9 +328,20 @@ fun HomeScreen(
                     onClick = {
                         scope.launch {
                             try {
-                                val room = repository.joinRoomByCode(roomCode)
-                                selectedRoomId = room.id
-                                showJoinDialog = false
+                                when (val result = repository.joinRoomByCode(roomCode)) {
+                                    is RoomCodeJoinResult.Joined -> {
+                                        selectedRoomId = result.room.id
+                                        showJoinDialog = false
+                                    }
+                                    is RoomCodeJoinResult.ApprovalRequested -> {
+                                        showJoinDialog = false
+                                        Toast.makeText(
+                                            context,
+                                            "Join request sent to the owner of ${result.roomName}.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 joinError = error.message ?: "Could not join this room."
@@ -307,10 +351,19 @@ fun HomeScreen(
                             }
                         }
                     }
-                ) { Text("Join") }
+                ) { Text("Request to join") }
             },
             dismissButton = {
-                TextButton(onClick = { showJoinDialog = false }) { Text("Cancel") }
+                Row {
+                    TextButton(
+                        onClick = {
+                            showJoinDialog = false
+                            roomName = ""
+                            showCreateDialog = true
+                        }
+                    ) { Text("Create new room") }
+                    TextButton(onClick = { showJoinDialog = false }) { Text("Cancel") }
+                }
             }
         )
     }
@@ -323,8 +376,24 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = profileName,
-                        onValueChange = { profileName = it.take(80) },
+                        onValueChange = {
+                            profileName = it.take(80)
+                            profileError = null
+                        },
                         label = { Text("Display name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    OutlinedTextField(
+                        value = profileUsername,
+                        onValueChange = {
+                            profileUsername = it.take(24)
+                            profileError = null
+                        },
+                        label = { Text("Username") },
+                        supportingText = {
+                            Text("3–24 letters, numbers, or underscores. Usernames must be unique.")
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp)
                     )
@@ -339,14 +408,16 @@ fun HomeScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = profileName.isNotBlank(),
+                    enabled = profileName.isNotBlank() &&
+                        USERNAME_PATTERN.matches(profileUsername.trim()),
                     onClick = {
                         scope.launch {
                             try {
-                                onUpdateDisplayName?.invoke(profileName)
+                                onUpdateUsername?.invoke(profileUsername.trim().lowercase())
+                                onUpdateDisplayName?.invoke(profileName.trim())
                                 showProfileDialog = false
                             } catch (error: Exception) {
-                                profileError = error.message ?: "Could not update profile."
+                                profileError = profileUpdateError(error)
                             }
                         }
                     }
@@ -356,6 +427,22 @@ fun HomeScreen(
                 TextButton(onClick = { showProfileDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+private fun profileUpdateError(error: Exception): String {
+    val details = generateSequence(error as Throwable?) { it.cause }
+        .mapNotNull(Throwable::message)
+        .joinToString(" ")
+        .lowercase()
+    return if (
+        "23505" in details ||
+        "duplicate key" in details ||
+        "profiles_username_lower_unique" in details
+    ) {
+        "That username is already taken. Please choose another."
+    } else {
+        error.message ?: "Could not update profile."
     }
 }
 

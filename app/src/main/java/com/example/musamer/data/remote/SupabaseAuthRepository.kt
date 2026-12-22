@@ -93,6 +93,20 @@ class SupabaseAuthRepository private constructor(
         }
     }
 
+    override suspend fun updateUsername(username: String) {
+        val user = client.auth.currentUserOrNull()
+            ?: error("Sign in before editing your profile")
+        val normalizedUsername = username.trim().lowercase()
+        require(USERNAME_PATTERN.matches(normalizedUsername)) {
+            "Username must be 3–24 characters using letters, numbers, or underscores."
+        }
+        client.from("profiles").update(
+            { set("username", normalizedUsername) }
+        ) {
+            filter { eq("id", user.id) }
+        }
+    }
+
     override suspend fun currentAccessToken(): String? =
         client.auth.currentAccessTokenOrNull()
 
@@ -117,7 +131,8 @@ class SupabaseAuthRepository private constructor(
             displayName = savedProfile?.displayName
                 ?: metadataName
                 ?: email?.substringBefore('@').orEmpty().ifBlank { "Reader" },
-            avatarPath = savedProfile?.avatarPath
+            avatarPath = savedProfile?.avatarPath,
+            username = savedProfile?.username.orEmpty()
         )
     }
 
@@ -137,13 +152,19 @@ class SupabaseAuthRepository private constructor(
             client.from("profiles").insert(
                 ProfileRecord(
                     id = id,
-                    displayName = (requestedName ?: metadataName ?: fallbackName).take(80)
+                    displayName = (requestedName ?: metadataName ?: fallbackName).take(80),
+                    username = defaultUsername(id)
                 )
             )
         }
     }
 
     companion object {
+        private val USERNAME_PATTERN = Regex("^[a-z0-9_]{3,24}$")
+
+        private fun defaultUsername(userId: String): String =
+            "reader_" + userId.replace("-", "").take(12).lowercase()
+
         fun createIfConfigured(projectUrl: String, publishableKey: String): AuthRepository? {
             val normalizedUrl = projectUrl.trim().trimEnd('/')
             val normalizedKey = publishableKey.trim()
@@ -165,5 +186,6 @@ class SupabaseAuthRepository private constructor(
 private data class ProfileRecord(
     val id: String,
     @SerialName("display_name") val displayName: String,
+    val username: String,
     @SerialName("avatar_path") val avatarPath: String? = null
 )

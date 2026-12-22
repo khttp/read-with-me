@@ -24,11 +24,13 @@ export interface CloudBook {
 
 export interface RoomListing extends CloudRoom {
   is_owner: boolean;
+  is_creator: boolean;
 }
 
 export interface RoomBookListing extends CloudBook {
   document_uri: string;
   can_remove: boolean;
+  can_comment: boolean;
 }
 
 export interface LibraryBookListing extends RoomBookListing {
@@ -60,10 +62,57 @@ export interface SharedStroke {
   undone_at: string | null;
 }
 
+export interface UserProfileListing {
+  id: string;
+  username: string;
+  display_name: string;
+}
+
+export interface RoomMemberListing extends UserProfileListing {
+  role: "owner" | "member";
+  joined_at: string;
+  is_creator: boolean;
+}
+
+export interface RoomInvitationListing {
+  id: string;
+  room_id: string;
+  room_name: string;
+  inviter_id: string;
+  inviter_username: string;
+  invitee_id: string | null;
+  invitee_username: string | null;
+  request_type: "username_invite" | "code_request";
+  status: "pending" | "accepted" | "declined" | "cancelled";
+  created_at: string;
+}
+
 export interface CloudMetadataProvider {
   listRooms(userId: string): Promise<RoomListing[]>;
   createRoom(name: string, userId: string, code: string): Promise<RoomListing>;
-  joinRoom(code: string, userId: string): Promise<RoomListing>;
+  joinRoom(code: string, userId: string): Promise<{
+    room_id: string;
+    invitation_id: string;
+    room_name: string;
+  }>;
+  getProfile(userId: string): Promise<UserProfileListing | null>;
+  getProfiles(userIds: string[]): Promise<UserProfileListing[]>;
+  updateUsername(userId: string, username: string): Promise<void>;
+  createRoomInvitation(roomId: string, inviterId: string, username: string): Promise<void>;
+  listPendingInvitations(userId: string): Promise<{
+    incoming: RoomInvitationListing[];
+    join_requests: RoomInvitationListing[];
+  }>;
+  getInvitation(invitationId: string): Promise<RoomInvitationListing | null>;
+  respondToInvitation(
+    invitationId: string,
+    userId: string,
+    status: "accepted" | "declined",
+  ): Promise<void>;
+  getRoomMembershipRole(roomId: string, userId: string): Promise<"owner" | "member" | null>;
+  listRoomMembers(roomId: string): Promise<RoomMemberListing[]>;
+  updateRoomMemberRole(roomId: string, userId: string, role: "owner" | "member"): Promise<void>;
+  removeRoomMember(roomId: string, userId: string): Promise<void>;
   isMember(roomId: string, userId: string): Promise<boolean>;
   getRoomBooks(roomId: string, userId: string): Promise<RoomBookListing[]>;
   listBooks(userId: string): Promise<LibraryBookListing[]>;
@@ -94,8 +143,8 @@ export interface CloudMetadataProvider {
     userId: string;
   }): Promise<SharedPageComment | null>;
   getSharedPageComment(commentId: number): Promise<SharedPageComment | null>;
-  updateSharedPageComment(commentId: number, userId: string, content: string): Promise<boolean>;
-  deleteSharedPageComment(commentId: number, userId: string): Promise<boolean>;
+  updateSharedPageComment(commentId: number, content: string): Promise<boolean>;
+  deleteSharedPageComment(commentId: number): Promise<boolean>;
   listSharedStrokes(bookId: string, pageNumber: number): Promise<SharedStroke[]>;
   createSharedStroke(input: {
     id: string;
@@ -110,10 +159,9 @@ export interface CloudMetadataProvider {
   getSharedStroke(strokeId: string): Promise<SharedStroke | null>;
   updateSharedStrokeUndo(
     strokeId: string,
-    userId: string,
     undoneAt: string | null,
   ): Promise<boolean>;
-  deleteSharedStrokes(bookId: string, strokeIds: string[], userId: string): Promise<void>;
+  deleteSharedStrokes(bookId: string, strokeIds: string[]): Promise<void>;
 }
 
 interface SupabaseMetadataEnv {
@@ -125,8 +173,8 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
   constructor(private readonly env: SupabaseMetadataEnv) {}
 
   async listRooms(userId: string): Promise<RoomListing[]> {
-    const memberships = await this.request<{ room_id: string }[]>(
-      `room_members?user_id=eq.${userId}&select=room_id`,
+    const memberships = await this.request<{ room_id: string; role: "owner" | "member" }[]>(
+      `room_members?user_id=eq.${userId}&select=room_id,role`,
     );
     if (memberships.length === 0) return [];
 
@@ -134,7 +182,12 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     const rooms = await this.request<CloudRoom[]>(
       `reading_rooms?id=in.(${roomIds})&select=id,room_code,name,created_by,created_at&order=created_at.desc`,
     );
-    return rooms.map((room) => ({ ...room, is_owner: room.created_by === userId }));
+    const roles = new Map(memberships.map(({ room_id, role }) => [room_id, role]));
+    return rooms.map((room) => ({
+      ...room,
+      is_owner: roles.get(room.id) === "owner",
+      is_creator: room.created_by === userId,
+    }));
   }
 
   async createRoom(name: string, userId: string, code: string): Promise<RoomListing> {
@@ -148,25 +201,211 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     );
     const room = rows[0];
     if (!room) throw new Error("The room could not be created.");
-    return { ...room, is_owner: true };
+    return { ...room, is_owner: true, is_creator: true };
   }
 
-  async joinRoom(code: string, userId: string): Promise<RoomListing> {
+  async joinRoom(
+    code: string,
+    userId: string,
+  ): Promise<{ room_id: string; invitation_id: string; room_name: string }> {
     const rooms = await this.request<CloudRoom[]>(
       `reading_rooms?room_code=eq.${encodeURIComponent(code)}&select=id,room_code,name,created_by,created_at&limit=1`,
     );
     const room = rooms[0];
     if (!room) throw new ApiError(404, "No shared room has that code.");
-
-    await this.request(
-      "room_members?on_conflict=room_id,user_id",
+    if (await this.isMember(room.id, userId)) {
+      throw new ApiError(409, "You are already a member of this room.");
+    }
+    const pending = await this.request<{ id: string }[]>(
+      `room_invitations?room_id=eq.${room.id}&inviter_id=eq.${userId}&request_type=eq.code_request&status=eq.pending&select=id&limit=1`,
+    );
+    if (pending[0]) throw new ApiError(409, "Your request to join is already waiting for approval.");
+    const invitations = await this.request<{ id: string }[]>(
+      "room_invitations",
       {
         method: "POST",
-        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-        body: JSON.stringify({ room_id: room.id, user_id: userId, role: "member" }),
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          room_id: room.id,
+          inviter_id: userId,
+          request_type: "code_request",
+        }),
       },
     );
-    return { ...room, is_owner: room.created_by === userId };
+    const invitation = invitations[0];
+    if (!invitation) throw new Error("The room join request could not be created.");
+    return { room_id: room.id, invitation_id: invitation.id, room_name: room.name };
+  }
+
+  async getProfile(userId: string): Promise<UserProfileListing | null> {
+    const rows = await this.getProfiles([userId]);
+    return rows[0] ?? null;
+  }
+
+  async getProfiles(userIds: string[]): Promise<UserProfileListing[]> {
+    const uniqueIds = [...new Set(userIds)];
+    if (uniqueIds.length === 0) return [];
+    return this.request<UserProfileListing[]>(
+      `profiles?id=in.(${uniqueIds.join(",")})&select=id,username,display_name`,
+    );
+  }
+
+  async updateUsername(userId: string, username: string): Promise<void> {
+    const rows = await this.request<{ id: string }[]>(
+      `profiles?id=eq.${userId}`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ username }),
+      },
+    );
+    if (rows.length === 0) throw new ApiError(404, "Profile not found.");
+  }
+
+  async createRoomInvitation(
+    roomId: string,
+    inviterId: string,
+    username: string,
+  ): Promise<void> {
+    const profiles = await this.request<UserProfileListing[]>(
+      `profiles?username=eq.${encodeURIComponent(username)}&select=id,username,display_name&limit=1`,
+    );
+    const invitee = profiles[0];
+    if (!invitee) throw new ApiError(404, "No user has that username.");
+    if (invitee.id === inviterId) throw new ApiError(400, "You cannot invite yourself.");
+    if (await this.isMember(roomId, invitee.id)) {
+      throw new ApiError(409, "That user is already a room member.");
+    }
+    const pending = await this.request<{ id: string }[]>(
+      `room_invitations?room_id=eq.${roomId}&invitee_id=eq.${invitee.id}&request_type=eq.username_invite&status=eq.pending&select=id&limit=1`,
+    );
+    if (pending[0]) throw new ApiError(409, "An invitation for that user is already pending.");
+    await this.request("room_invitations", {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        room_id: roomId,
+        inviter_id: inviterId,
+        invitee_id: invitee.id,
+        request_type: "username_invite",
+      }),
+    });
+  }
+
+  async listPendingInvitations(userId: string): Promise<{
+    incoming: RoomInvitationListing[];
+    join_requests: RoomInvitationListing[];
+  }> {
+    const incoming = await this.request<RoomInvitationListing[]>(
+      `room_invitations?invitee_id=eq.${userId}&request_type=eq.username_invite&status=eq.pending&select=id,room_id,inviter_id,invitee_id,request_type,status,created_at&order=created_at.desc`,
+    );
+    const ownerMemberships = await this.request<{ room_id: string }[]>(
+      `room_members?user_id=eq.${userId}&role=eq.owner&select=room_id`,
+    );
+    const roomIds = ownerMemberships.map(({ room_id }) => room_id);
+    const requests = roomIds.length === 0 ? [] : await this.request<RoomInvitationListing[]>(
+      `room_invitations?room_id=in.(${roomIds.join(",")})&request_type=eq.code_request&status=eq.pending&select=id,room_id,inviter_id,request_type,status,created_at&order=created_at.desc`,
+    );
+    return {
+      incoming: await this.hydrateInvitations(incoming),
+      join_requests: await this.hydrateInvitations(requests),
+    };
+  }
+
+  async getInvitation(invitationId: string): Promise<RoomInvitationListing | null> {
+    const rows = await this.request<RoomInvitationListing[]>(
+      `room_invitations?id=eq.${invitationId}&select=id,room_id,inviter_id,invitee_id,request_type,status,created_at&limit=1`,
+    );
+    return rows[0] ? (await this.hydrateInvitations(rows))[0] : null;
+  }
+
+  async respondToInvitation(
+    invitationId: string,
+    userId: string,
+    status: "accepted" | "declined",
+  ): Promise<void> {
+    await this.request("rpc/respond_room_invitation", {
+      method: "POST",
+      body: JSON.stringify({
+        p_invitation_id: invitationId,
+        p_user_id: userId,
+        p_action: status,
+      }),
+    });
+  }
+
+  async getRoomMembershipRole(
+    roomId: string,
+    userId: string,
+  ): Promise<"owner" | "member" | null> {
+    const rows = await this.request<{ role: "owner" | "member" }[]>(
+      `room_members?room_id=eq.${roomId}&user_id=eq.${userId}&select=role&limit=1`,
+    );
+    return rows[0]?.role ?? null;
+  }
+
+  async listRoomMembers(roomId: string): Promise<RoomMemberListing[]> {
+    const [roomRows, memberships] = await Promise.all([
+      this.request<Pick<CloudRoom, "created_by">[]>(
+        `reading_rooms?id=eq.${roomId}&select=created_by&limit=1`,
+      ),
+      this.request<{ user_id: string; role: "owner" | "member"; joined_at: string }[]>(
+        `room_members?room_id=eq.${roomId}&select=user_id,role,joined_at&order=joined_at.asc`,
+      ),
+    ]);
+    const creatorId = roomRows[0]?.created_by;
+    const profiles = await Promise.all(memberships.map(({ user_id }) => this.getProfile(user_id)));
+    return memberships.flatMap((membership, index) => {
+      const profile = profiles[index];
+      return profile ? [{
+        ...profile,
+        role: membership.role,
+        joined_at: membership.joined_at,
+        is_creator: membership.user_id === creatorId,
+      }] : [];
+    });
+  }
+
+  async updateRoomMemberRole(
+    roomId: string,
+    userId: string,
+    role: "owner" | "member",
+  ): Promise<void> {
+    const rows = await this.request<{ user_id: string }[]>(
+      `room_members?room_id=eq.${roomId}&user_id=eq.${userId}`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ role }),
+      },
+    );
+    if (rows.length === 0) throw new ApiError(404, "Room member not found.");
+  }
+
+  async removeRoomMember(roomId: string, userId: string): Promise<void> {
+    await this.request(`room_members?room_id=eq.${roomId}&user_id=eq.${userId}`, {
+      method: "DELETE",
+    });
+  }
+
+  private async hydrateInvitations(
+    invitations: RoomInvitationListing[],
+  ): Promise<RoomInvitationListing[]> {
+    return Promise.all(invitations.map(async (invitation) => {
+      const [rooms, inviter, invitee] = await Promise.all([
+        this.request<Pick<CloudRoom, "name">[]>(
+          `reading_rooms?id=eq.${invitation.room_id}&select=name&limit=1`,
+        ),
+        this.getProfile(invitation.inviter_id),
+        invitation.invitee_id ? this.getProfile(invitation.invitee_id) : Promise.resolve(null),
+      ]);
+      return {
+        ...invitation,
+        room_name: rooms[0]?.name ?? "",
+        inviter_username: inviter?.username ?? "unknown",
+        invitee_username: invitee?.username ?? null,
+      };
+    }));
   }
 
   async isMember(roomId: string, userId: string): Promise<boolean> {
@@ -177,23 +416,22 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
   }
 
   async getRoomBooks(roomId: string, userId: string): Promise<RoomBookListing[]> {
-    const rooms = await this.request<Pick<CloudRoom, "created_by">[]>(
-      `reading_rooms?id=eq.${roomId}&select=id,created_by&limit=1`,
-    );
-    const isOwner = rooms[0]?.created_by === userId;
+    const role = await this.getRoomMembershipRole(roomId, userId);
+    const isOwner = role === "owner";
     const books = await this.request<CloudBook[]>(
       `room_books?room_id=eq.${roomId}&select=id,room_id,title,object_key,file_size_bytes,uploaded_by,created_at&order=created_at.desc`,
     );
     return books.map((book) => ({
       ...book,
       document_uri: `shared://${book.id}`,
-      can_remove: isOwner || book.uploaded_by === userId,
+      can_remove: isOwner,
+      can_comment: isOwner,
     }));
   }
 
   async listBooks(userId: string): Promise<LibraryBookListing[]> {
-    const memberships = await this.request<{ room_id: string }[]>(
-      `room_members?user_id=eq.${userId}&select=room_id`,
+    const memberships = await this.request<{ room_id: string; role: "owner" | "member" }[]>(
+      `room_members?user_id=eq.${userId}&select=room_id,role`,
     );
     if (memberships.length === 0) return [];
 
@@ -206,13 +444,17 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
         `room_books?room_id=in.(${roomIds})&select=id,room_id,title,object_key,file_size_bytes,uploaded_by,created_at&order=created_at.desc`,
       ),
     ]);
-    const roomsById = new Map(rooms.map((room) => [room.id, room]));
+    const roomsById = new Map(rooms.map((room) => [
+      room.id,
+      { ...room, isOwner: memberships.some(({ room_id, role }) => room_id === room.id && role === "owner") },
+    ]));
     return books.map((book) => {
       const room = roomsById.get(book.room_id);
       return {
         ...book,
         room_name: room?.name ?? "",
-        can_remove: room?.created_by === userId || book.uploaded_by === userId,
+        can_remove: room?.isOwner === true,
+        can_comment: room?.isOwner === true,
         document_uri: `shared://${book.id}`,
       };
     });
@@ -372,11 +614,10 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
 
   async updateSharedPageComment(
     commentId: number,
-    userId: string,
     content: string,
   ): Promise<boolean> {
     const rows = await this.request<{ id: number }[]>(
-      `shared_page_comments?id=eq.${commentId}&created_by=eq.${userId}&deleted_at=is.null&select=id`,
+      `shared_page_comments?id=eq.${commentId}&deleted_at=is.null&select=id`,
       {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -386,9 +627,9 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     return rows.length > 0;
   }
 
-  async deleteSharedPageComment(commentId: number, userId: string): Promise<boolean> {
+  async deleteSharedPageComment(commentId: number): Promise<boolean> {
     const rows = await this.request<{ id: number }[]>(
-      `shared_page_comments?id=eq.${commentId}&created_by=eq.${userId}&deleted_at=is.null&select=id`,
+      `shared_page_comments?id=eq.${commentId}&deleted_at=is.null&select=id`,
       {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -447,11 +688,10 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
 
   async updateSharedStrokeUndo(
     strokeId: string,
-    userId: string,
     undoneAt: string | null,
   ): Promise<boolean> {
     const rows = await this.request<{ id: string }[]>(
-      `shared_highlights?id=eq.${strokeId}&created_by=eq.${userId}&select=id`,
+      `shared_highlights?id=eq.${strokeId}&select=id`,
       {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -464,12 +704,11 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
   async deleteSharedStrokes(
     bookId: string,
     strokeIds: string[],
-    userId: string,
   ): Promise<void> {
     if (strokeIds.length === 0) return;
     const ids = strokeIds.join(",");
     await this.request(
-      `shared_highlights?book_id=eq.${bookId}&created_by=eq.${userId}&id=in.(${ids})`,
+      `shared_highlights?book_id=eq.${bookId}&id=in.(${ids})`,
       { method: "DELETE" },
     );
   }
@@ -486,6 +725,23 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     });
     if (!response.ok) {
       const message = (await response.text()).slice(0, 500);
+      const normalizedMessage = message.toLowerCase();
+      const missingRoomAccessSchema =
+        (
+          normalizedMessage.includes("room_invitations") &&
+          /(pgrst205|schema cache|does not exist|could not find)/.test(normalizedMessage)
+        ) ||
+        (
+          normalizedMessage.includes("profiles") &&
+          normalizedMessage.includes("username") &&
+          /(42703|schema cache|does not exist|could not find)/.test(normalizedMessage)
+        );
+      if (missingRoomAccessSchema) {
+        throw new ApiError(
+          503,
+          "Room invitations are not configured yet. Apply database migration V5, then redeploy the Worker.",
+        );
+      }
       if (message.includes("Shared PDF storage is full")) {
         throw new ApiError(507, "Shared PDF storage is full.");
       }
@@ -494,6 +750,25 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
       }
       if (message.includes("Room membership required")) {
         throw new ApiError(403, "You are not a member of this room.");
+      }
+      if (message.includes("Invitation is no longer pending")) {
+        throw new ApiError(409, "This invitation is no longer pending.");
+      }
+      if (message.includes("Only the invited user can respond")) {
+        throw new ApiError(403, "Only the invited user can respond.");
+      }
+      if (message.includes("Only room owners can approve join requests")) {
+        throw new ApiError(403, "Only room owners can approve join requests.");
+      }
+      if (message.includes("duplicate key value violates unique constraint") &&
+          message.includes("profiles_username_lower_unique")) {
+        throw new ApiError(409, "That username is already taken.");
+      }
+      if (
+        message.includes("duplicate key value violates unique constraint") &&
+        message.includes("room_invitations_pending_username_unique")
+      ) {
+        throw new ApiError(409, "An invitation for that user is already pending.");
       }
       throw new Error(`Supabase request failed (${response.status}): ${message}`);
     }

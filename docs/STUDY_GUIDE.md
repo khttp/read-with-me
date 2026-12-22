@@ -19,7 +19,7 @@ The app is a **local-first Android prototype** built with Kotlin and Jetpack Com
 - Erase saved pen or marker strokes by dragging the eraser across them.
 - Return to Home when leaving the reader and reopen the last book from its room.
 
-Guest mode bypasses Supabase and uses the same local Room database as before. Signed-in members can collaborate in shared rooms with shared page comments and new pen/highlighter strokes. Reading progress remains device-local, as do pen strokes already saved locally for shared PDFs. The current PDF picker stores a **document URI** and permission to read the selected file; local PDFs are not uploaded. Android Room is the app's local SQLite database; it is unrelated to the app feature called a reading room.
+Guest mode bypasses Supabase and uses the same local Room database as before. Signed-in members can collaborate in shared rooms with usernames, accepted invitations, shared page comments, and new pen/highlighter strokes. Room-code joins wait for owner approval. Reading progress remains device-local, as do pen strokes already saved locally for shared PDFs. The current PDF picker stores a **document URI** and permission to read the selected file; local PDFs are not uploaded. Android Room is the app's local SQLite database; it is unrelated to the app feature called a reading room.
 
 The requirements and intended larger roadmap live in [`requirement.md`](../requirement.md).
 

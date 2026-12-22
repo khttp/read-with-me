@@ -7,5 +7,6 @@ data class ReadingBook(
     val documentUri: String,
     val addedAt: Long,
     val isShared: Boolean = false,
-    val canRemove: Boolean = true
+    val canRemove: Boolean = true,
+    val canComment: Boolean = true
 )

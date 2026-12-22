@@ -98,7 +98,8 @@ internal fun ProfileTabContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = profile.email.ifBlank { "Signed in" },
+                                text = if (profile.username.isBlank()) profile.email.ifBlank { "Signed in" }
+                                else "@${profile.username}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -111,9 +112,11 @@ internal fun ProfileTabContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = onEditProfile) { Text("Edit display name") }
+                    TextButton(onClick = onEditProfile) { Text("Edit profile") }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { onSignOut?.invoke() }) { Text("Sign out") }
+                    if (onSignOut != null) {
+                        TextButton(onClick = onSignOut) { Text("Sign out") }
+                    }
                 }
             } else {
                 Surface(

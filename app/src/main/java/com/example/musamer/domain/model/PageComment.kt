@@ -10,5 +10,7 @@ data class PageComment(
     val updatedAt: Long,
     val deletedAt: Long?,
     val isShared: Boolean = false,
-    val canEdit: Boolean = true
+    val canEdit: Boolean = true,
+    val authorDisplayName: String = "",
+    val authorUsername: String = ""
 )

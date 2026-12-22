@@ -4,5 +4,6 @@ data class UserProfile(
     val id: String,
     val email: String,
     val displayName: String,
-    val avatarPath: String? = null
+    val avatarPath: String? = null,
+    val username: String = ""
 )

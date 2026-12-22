@@ -63,6 +63,7 @@ fun PdfReaderScreen(
     onToggleTheme: () -> Unit = {},
     onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
+    onUpdateUsername: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     cloudWorkerUrl: String? = null,
     cloudAuthRepository: AuthRepository? = null
@@ -97,6 +98,7 @@ fun PdfReaderScreen(
     var lastOpenedBookId by remember { mutableStateOf<String?>(null) }
     var activeBookId by remember { mutableStateOf<String?>(null) }
     var activeBookTitle by remember { mutableStateOf("") }
+    var activeBookCanComment by remember { mutableStateOf(true) }
     var commentDraft by remember { mutableStateOf("") }
     var commentAnchorText by remember { mutableStateOf<String?>(null) }
     var editingCommentId by remember { mutableStateOf<Long?>(null) }
@@ -115,6 +117,7 @@ fun PdfReaderScreen(
     val sharedBookId = activeBookId
         ?.takeIf { it.startsWith(CombinedRoomRepository.SHARED_ID_PREFIX) }
         ?.removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)
+    val canEditCurrentBook = sharedBookId == null || activeBookCanComment
     val commentRepository = remember(
         repositories.comments,
         sharedAnnotationRepository,
@@ -302,6 +305,7 @@ fun PdfReaderScreen(
                     onToggleTheme = onToggleTheme,
                     onRequestSignIn = onRequestSignIn,
                     onUpdateDisplayName = onUpdateDisplayName,
+                    onUpdateUsername = onUpdateUsername,
                     onSignOut = onSignOut,
                     onOpenBook = { book ->
                         scope.launch {
@@ -310,6 +314,7 @@ fun PdfReaderScreen(
                                 val progress = readingProgressRepository.getBookReadingProgress(book.id)
                                 activeBookId = book.id
                                 activeBookTitle = book.title
+                                activeBookCanComment = book.canComment
                                 lastOpenedBookId = book.id
                                 documentUri = resolvedUri
                                 pageNumber = progress?.currentPage ?: 0
@@ -345,20 +350,24 @@ fun PdfReaderScreen(
                     pageRequestId = pageRequestId,
                     zoom = zoom,
                     controlsVisible = controlsVisible,
-                    drawingMode = drawingMode,
+                    drawingMode = drawingMode && canEditCurrentBook,
                     showAnnotations = showAnnotations,
                     highlighterMode = highlighterMode,
                     eraserMode = eraserMode,
                     penColor = penColor,
                     highlightColor = highlightColor,
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    onCommentOnText = { selectedPage, selectedText ->
-                        pageNumber = selectedPage
-                        commentDraft = ""
-                        commentAnchorText = selectedText
-                        editingCommentId = null
-                        commentDialogVisible = true
-                        controlsVisible = true
+                    onCommentOnText = if (canEditCurrentBook) {
+                        { selectedPage, selectedText ->
+                            pageNumber = selectedPage
+                            commentDraft = ""
+                            commentAnchorText = selectedText
+                            editingCommentId = null
+                            commentDialogVisible = true
+                            controlsVisible = true
+                        }
+                    } else {
+                        null
                     },
                     onOpenTextComment = { selectedPage ->
                         pageNumber = selectedPage
@@ -457,6 +466,7 @@ fun PdfReaderScreen(
                             pageNumber = pageNumber,
                             pageCount = pageCount,
                             showAnnotations = showAnnotations,
+                            canEdit = canEditCurrentBook,
                             onToggleAnnotations = { showAnnotations = !showAnnotations },
                             onOpenHome = {
                                 drawingMode = false
@@ -527,6 +537,9 @@ fun PdfReaderScreen(
             pageNumber = pageNumber,
             commentsOnPage = commentsOnPage,
             isSharedRoom = sharedBookId != null,
+            canAddComment = sharedBookId == null || activeBookCanComment,
+            currentUserDisplayName = profile?.displayName.orEmpty(),
+            currentUserUsername = profile?.username.orEmpty(),
             commentDraft = commentDraft,
             editingCommentId = editingCommentId,
             editCommentDraft = editCommentDraft,

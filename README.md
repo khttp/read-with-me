@@ -12,6 +12,7 @@ A local-first Android app for reading PDFs in room-based libraries, built with K
 - Save reading position and zoom for each book. Return to Home and resume the last book from its room.
 - Select PDF text. The reader uses embedded PDF text where supported and on-device Latin text recognition as a fallback.
 - Add page comments or comments anchored to selected text. Comments sync for shared-room books; anchored comments show a comment icon beside matching text.
+- Set a unique username, invite users into shared rooms by username, and approve join requests from room codes before access is granted.
 - Draw with a color-selectable pen or translucent highlighter, erase whole strokes by dragging across them, and undo or redo remaining strokes.
 - Install the debug APK on a connected phone or transfer it to another Android device.
 - Continue as a guest without an account; guest rooms, comments, annotations, and progress stay on that phone.
@@ -40,6 +41,8 @@ The app can run fully offline. To enable account creation and sign-in:
 4. Sync Gradle and rebuild the app. New accounts may need to confirm their email before signing in, depending on the project's Auth settings.
 
 Never put a Supabase service-role or secret key in the Android app. Row-level security restricts each authenticated user to their own profile. Signing in does not make existing local rooms shared; create or join a shared room to collaborate.
+
+For shared rooms, usernames, and invitations, follow the ordered database and Worker setup in [`cloudflare/worker/README.md`](cloudflare/worker/README.md), including migrations V1–V6.
 
 Shared-room backend setup is documented in [`cloudflare/worker/README.md`](cloudflare/worker/README.md), and the detailed learning guide is [`docs/STUDY_GUIDE.md`](docs/STUDY_GUIDE.md).
 

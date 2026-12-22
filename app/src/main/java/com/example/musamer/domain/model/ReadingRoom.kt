@@ -6,5 +6,6 @@ data class ReadingRoom(
     val name: String,
     val createdAt: Long,
     val isShared: Boolean = false,
-    val canManage: Boolean = true
+    val canManage: Boolean = true,
+    val isCreator: Boolean = false
 )

@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import com.example.musamer.domain.repository.RoomRepository
 import com.example.musamer.ui.components.AppPageTitle
 import com.example.musamer.ui.reader.BookCoverImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -77,10 +79,29 @@ internal fun RoomDetailScreen(
     val scope = rememberCoroutineScope()
     val books by remember(repository, room.id) { repository.observeBooks(room.id) }
         .collectAsState(initial = emptyList())
+    var roomMembers by remember(room.id) { mutableStateOf(emptyList<com.example.musamer.domain.model.RoomMember>()) }
+    var joinRequests by remember(room.id) { mutableStateOf(emptyList<com.example.musamer.domain.model.RoomInvitation>()) }
+    var showInviteDialog by remember(room.id) { mutableStateOf(false) }
+    var inviteUsername by remember(room.id) { mutableStateOf("") }
+    var inviteError by remember(room.id) { mutableStateOf<String?>(null) }
     var showRenameDialog by remember(room.id) { mutableStateOf(false) }
     var showDeleteRoomDialog by remember(room.id) { mutableStateOf(false) }
     var roomNameDraft by remember(room.id) { mutableStateOf(room.name) }
     var bookToRemove by remember { mutableStateOf<ReadingBook?>(null) }
+    suspend fun refreshRoomAccess() {
+        if (!room.isShared) return
+        roomMembers = repository.listRoomMembers(room.id)
+        joinRequests = repository.listPendingRoomInvitations().joinRequests
+            .filter { it.roomId == room.id && it.requestType == "code_request" }
+    }
+    LaunchedEffect(repository, room.id, room.isShared) {
+        try {
+            refreshRoomAccess()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            showRoomError(context, error.message ?: "Room members could not be loaded.")
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
@@ -123,7 +144,7 @@ internal fun RoomDetailScreen(
                 },
                 title = { AppPageTitle(pageTitle = room.name, logoSize = 28.dp) },
                 actions = {
-                    if (room.canManage) {
+                    if (room.canManage && room.isCreator) {
                         IconButton(
                             onClick = {
                                 roomNameDraft = room.name
@@ -144,13 +165,15 @@ internal fun RoomDetailScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { picker.launch(arrayOf("application/pdf")) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                text = { Text("Add PDF") }
-            )
+            if (!room.isShared || room.canManage) {
+                ExtendedFloatingActionButton(
+                    onClick = { picker.launch(arrayOf("application/pdf")) },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { Text("Add PDF") }
+                )
+            }
         }
     ) { innerPadding ->
         LazyColumn(
@@ -194,6 +217,126 @@ internal fun RoomDetailScreen(
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+            }
+
+            if (room.isShared) {
+                item(key = "room_members_card") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Members",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (room.canManage) {
+                                    TextButton(onClick = {
+                                        inviteUsername = ""
+                                        inviteError = null
+                                        showInviteDialog = true
+                                    }) { Text("Invite by username") }
+                                }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            refreshRoomAccess()
+                                        } catch (error: Exception) {
+                                            if (error is CancellationException) throw error
+                                            showRoomError(context, error.message ?: "Room members could not be refreshed.")
+                                        }
+                                    }
+                                }) { Text("Refresh") }
+                            }
+                            roomMembers.forEach { member ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(member.displayName, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            text = "@${member.username} · ${if (member.role == "owner") "Owner" else "Member"}" +
+                                                if (member.isCreator) " · Creator" else "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (room.canManage && !member.isCreator) {
+                                        if (room.isCreator) {
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    try {
+                                                        repository.setRoomMemberOwner(
+                                                            room.id,
+                                                            member.userId,
+                                                            member.role != "owner"
+                                                        )
+                                                        refreshRoomAccess()
+                                                    } catch (error: Exception) {
+                                                        showRoomError(context, error.message ?: "The role could not be changed.")
+                                                    }
+                                                }
+                                            }) {
+                                                Text(if (member.role == "owner") "Revoke owner" else "Make owner")
+                                            }
+                                        }
+                                        if (member.role != "owner" || room.isCreator) {
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    try {
+                                                        repository.removeRoomMember(room.id, member.userId)
+                                                        refreshRoomAccess()
+                                                    } catch (error: Exception) {
+                                                        showRoomError(context, error.message ?: "The member could not be removed.")
+                                                    }
+                                                }
+                                            }) { Text("Remove") }
+                                        }
+                                    }
+                                }
+                            }
+                            joinRequests.forEach { invitation ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "@${invitation.otherUsername} requested to join",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            try {
+                                                repository.respondToRoomInvitation(invitation.id, true)
+                                                refreshRoomAccess()
+                                            } catch (error: Exception) {
+                                                showRoomError(context, error.message ?: "The request could not be accepted.")
+                                            }
+                                        }
+                                    }) { Text("Accept") }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            try {
+                                                repository.respondToRoomInvitation(invitation.id, false)
+                                                refreshRoomAccess()
+                                            } catch (error: Exception) {
+                                                showRoomError(context, error.message ?: "The request could not be declined.")
+                                            }
+                                        }
+                                    }) { Text("Decline") }
+                                }
+                            }
                         }
                     }
                 }
@@ -279,7 +422,11 @@ internal fun RoomDetailScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Tap Add PDF to build this room's library.",
+                                text = if (!room.isShared || room.canManage) {
+                                    "Tap Add PDF to build this room's library."
+                                } else {
+                                    "Only room owners can add PDFs."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -376,6 +523,49 @@ internal fun RoomDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showInviteDialog) {
+        AlertDialog(
+            onDismissRequest = { showInviteDialog = false },
+            title = { Text("Invite to ${room.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = inviteUsername,
+                        onValueChange = { inviteUsername = it.lowercase().filter { char -> char.isLetterOrDigit() || char == '_' }.take(24) },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    inviteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    Text(
+                        "They must accept the invitation before joining.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = inviteUsername.length >= 3,
+                    onClick = {
+                        scope.launch {
+                            try {
+                                repository.inviteRoomUser(room.id, inviteUsername)
+                                showInviteDialog = false
+                                Toast.makeText(context, "Invitation sent.", Toast.LENGTH_SHORT).show()
+                            } catch (error: Exception) {
+                                inviteError = error.message ?: "Could not invite that user."
+                            }
+                        }
+                    }
+                ) { Text("Invite") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInviteDialog = false }) { Text("Cancel") }
             }
         )
     }

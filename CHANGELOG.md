@@ -13,6 +13,12 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 - Added `database/sql/V3__create_shared_comments_and_highlights.sql` for the shared annotation tables.
 - Added `database/sql/V4__support_shared_pen_strokes.sql` to support shared pen stroke types.
 
+#### Usernames and room access
+- Added case-insensitive unique usernames, username-based room invitations requiring invitee acceptance, and owner-approved room-code join requests.
+- Added room member management with creator-only co-owner promotion/removal and owner-only shared comment posting.
+- Added `database/sql/V5__usernames_room_invitations_and_roles.sql`.
+- Granted the Worker `service_role` profile read/update privileges required for username invitations and profile updates in `database/sql/V6__grant_worker_profile_access.sql`.
+
 #### PDF reader & performance
 - Implemented focal-point pinch zoom (anchors the exact point between two fingers both horizontally and vertically, including single-page centered PDFs) with smooth float scaling during pinches.
 - Centered toolbar zoom (`+` / `-`) around the viewport center instead of drifting to the top-left.

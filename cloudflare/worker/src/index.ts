@@ -57,6 +57,34 @@ export default {
       if (parts.length === 2 && parts[1] === "books" && request.method === "GET") {
         return json(await metadata.listBooks(user.id));
       }
+      if (parts.length === 2 && parts[1] === "profile") {
+        if (request.method === "GET") {
+          const profile = await metadata.getProfile(user.id);
+          if (!profile) throw new ApiError(404, "Profile not found.");
+          return json(profile);
+        }
+        if (request.method === "PATCH") {
+          const body = await readJsonObject(request);
+          const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+          if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+            throw new ApiError(400, "Username must be 3–24 characters using letters, numbers, or underscores.");
+          }
+          await metadata.updateUsername(user.id, username);
+          const profile = await metadata.getProfile(user.id);
+          if (!profile) throw new Error("The updated profile could not be loaded.");
+          return json(profile);
+        }
+      }
+      if (parts.length === 2 && parts[1] === "invitations" && request.method === "GET") {
+        return json(await metadata.listPendingInvitations(user.id));
+      }
+      if (
+        parts.length === 3 &&
+        parts[1] === "invitations" &&
+        request.method === "PATCH"
+      ) {
+        return json(await respondToInvitation(request, metadata, user, parts[2]));
+      }
       if (parts.length === 4 && parts[1] === "books" && parts[3] === "comments") {
         if (request.method === "GET") {
           return json(await listPageComments(url, metadata, user, parts[2]));
@@ -103,6 +131,47 @@ export default {
       }
       if (parts.length === 3 && parts[1] === "rooms" && parts[2] === "join" && request.method === "POST") {
         return json(await joinRoom(request, metadata, user));
+      }
+      if (
+        parts.length === 4 &&
+        parts[1] === "rooms" &&
+        parts[3] === "invitations" &&
+        request.method === "POST"
+      ) {
+        await requireRoomOwner(metadata, parts[2], user.id);
+        const body = await readJsonObject(request);
+        const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+        if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+          throw new ApiError(400, "Enter a valid username.");
+        }
+        await metadata.createRoomInvitation(parts[2], user.id, username);
+        return json({ invited: true }, 201);
+      }
+      if (
+        parts.length === 4 &&
+        parts[1] === "rooms" &&
+        parts[3] === "members" &&
+        request.method === "GET"
+      ) {
+        await requireMembership(metadata, parts[2], user.id);
+        return json(await metadata.listRoomMembers(parts[2]));
+      }
+      if (
+        parts.length === 5 &&
+        parts[1] === "rooms" &&
+        parts[3] === "members" &&
+        request.method === "DELETE"
+      ) {
+        return json(await removeRoomMember(metadata, user, parts[2], parts[4]));
+      }
+      if (
+        parts.length === 6 &&
+        parts[1] === "rooms" &&
+        parts[3] === "members" &&
+        parts[5] === "role" &&
+        request.method === "PATCH"
+      ) {
+        return json(await updateRoomMemberRole(request, metadata, user, parts[2], parts[4]));
       }
       if (parts.length === 3 && parts[1] === "rooms" && request.method === "GET") {
         return json(await listBooks(metadata, user, parts[2]));
@@ -161,7 +230,114 @@ async function joinRoom(
   if (!code || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
     throw new ApiError(400, "Enter a valid room code.");
   }
-  return metadata.joinRoom(code, user.id);
+  const joinRequest = await metadata.joinRoom(code, user.id);
+  return { request_created: true, ...joinRequest };
+}
+
+async function respondToInvitation(
+  request: Request,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  invitationId: string,
+): Promise<{ accepted: boolean }> {
+  requireUuid(invitationId);
+  const invitation = await metadata.getInvitation(invitationId);
+  if (!invitation || invitation.status !== "pending") {
+    throw new ApiError(404, "Pending invitation not found.");
+  }
+  const body = await readJsonObject(request);
+  const action = body.action;
+  if (action !== "accept" && action !== "decline") {
+    throw new ApiError(400, "Choose whether to accept or decline.");
+  }
+
+  if (invitation.request_type === "username_invite") {
+    if (invitation.invitee_id !== user.id) {
+      throw new ApiError(403, "Only the invited user can respond.");
+    }
+  } else {
+    if (invitation.inviter_id === user.id) {
+      throw new ApiError(403, "The requester cannot approve their own room request.");
+    }
+    await requireRoomOwner(metadata, invitation.room_id, user.id);
+  }
+  await metadata.respondToInvitation(
+    invitationId,
+    user.id,
+    action === "accept" ? "accepted" : "declined",
+  );
+  return { accepted: action === "accept" };
+}
+
+async function updateRoomMemberRole(
+  request: Request,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  roomId: string,
+  memberId: string,
+): Promise<{ updated: true }> {
+  requireUuid(memberId);
+  const room = await metadata.getOwnerRoom(roomId);
+  if (!room) throw new ApiError(404, "Room not found.");
+  if (room.created_by !== user.id) {
+    throw new ApiError(403, "Only the room creator can change owner roles.");
+  }
+  const body = await readJsonObject(request);
+  const role = body.role;
+  if (role !== "owner" && role !== "member") {
+    throw new ApiError(400, "Choose owner or member.");
+  }
+  if (memberId === room.created_by && role !== "owner") {
+    throw new ApiError(400, "The room creator must remain an owner.");
+  }
+  if (!(await metadata.getRoomMembershipRole(roomId, memberId))) {
+    throw new ApiError(404, "Room member not found.");
+  }
+  await metadata.updateRoomMemberRole(roomId, memberId, role);
+  return { updated: true };
+}
+
+async function removeRoomMember(
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  roomId: string,
+  memberId: string,
+): Promise<{ removed: true }> {
+  requireUuid(memberId);
+  await requireRoomOwner(metadata, roomId, user.id);
+  const room = await metadata.getOwnerRoom(roomId);
+  if (!room) throw new ApiError(404, "Room not found.");
+  if (memberId === room.created_by) {
+    throw new ApiError(400, "The room creator cannot be removed.");
+  }
+  const memberRole = await metadata.getRoomMembershipRole(roomId, memberId);
+  if (!memberRole) throw new ApiError(404, "Room member not found.");
+  if (memberRole === "owner" && room.created_by !== user.id) {
+    throw new ApiError(403, "Only the room creator can remove another owner.");
+  }
+  await metadata.removeRoomMember(roomId, memberId);
+  return { removed: true };
+}
+
+async function requireRoomOwner(
+  metadata: CloudMetadataProvider,
+  roomId: string,
+  userId: string,
+): Promise<void> {
+  requireUuid(roomId);
+  const role = await metadata.getRoomMembershipRole(roomId, userId);
+  if (role !== "owner") throw new ApiError(403, "Only room owners can do this.");
+}
+
+async function requireBookOwner(
+  metadata: CloudMetadataProvider,
+  bookId: string,
+  userId: string,
+): Promise<void> {
+  requireUuid(bookId);
+  const roomId = await metadata.getBookRoomId(bookId);
+  if (!roomId) throw new ApiError(404, "Shared PDF not found.");
+  await requireRoomOwner(metadata, roomId, userId);
 }
 
 async function listBooks(
@@ -178,11 +354,27 @@ async function listPageComments(
   metadata: CloudMetadataProvider,
   user: AuthenticatedUser,
   bookId: string,
-): Promise<(SharedPageComment & { can_edit: boolean })[]> {
-  await requireBookMembership(metadata, bookId, user.id);
+): Promise<
+  (SharedPageComment & {
+    author_display_name: string;
+    author_username: string;
+    can_edit: boolean;
+  })[]
+> {
+  const role = await getBookMembershipRole(metadata, bookId, user.id);
   const pageNumber = parsePageNumber(url.searchParams.get("page"));
   const comments = await metadata.listSharedPageComments(bookId, pageNumber);
-  return comments.map((comment) => ({ ...comment, can_edit: comment.created_by === user.id }));
+  const profiles = await metadata.getProfiles(comments.map((comment) => comment.created_by));
+  const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
+  return comments.map((comment) => {
+    const author = profilesById.get(comment.created_by);
+    return {
+      ...comment,
+      author_display_name: author?.display_name ?? "Reader",
+      author_username: author?.username ?? "",
+      can_edit: role === "owner",
+    };
+  });
 }
 
 async function createPageComment(
@@ -190,8 +382,14 @@ async function createPageComment(
   metadata: CloudMetadataProvider,
   user: AuthenticatedUser,
   bookId: string,
-): Promise<SharedPageComment & { can_edit: true }> {
-  await requireBookMembership(metadata, bookId, user.id);
+): Promise<
+  SharedPageComment & {
+    author_display_name: string;
+    author_username: string;
+    can_edit: true;
+  }
+> {
+  await requireBookOwner(metadata, bookId, user.id);
   const body = await readJsonObject(request);
   const pageNumber = parsePageNumber(body.page_number);
   const content = typeof body.content === "string" ? body.content.trim() : "";
@@ -214,7 +412,13 @@ async function createPageComment(
     userId: user.id,
   });
   if (!comment) throw new Error("The shared comment could not be created.");
-  return { ...comment, can_edit: true };
+  const author = await metadata.getProfile(user.id);
+  return {
+    ...comment,
+    author_display_name: author?.display_name ?? "Reader",
+    author_username: author?.username ?? "",
+    can_edit: true,
+  };
 }
 
 async function updatePageComment(
@@ -226,16 +430,13 @@ async function updatePageComment(
   const commentId = parseCommentId(commentIdValue);
   const comment = await metadata.getSharedPageComment(commentId);
   if (!comment || comment.deleted_at) throw new ApiError(404, "Comment not found.");
-  await requireBookMembership(metadata, comment.book_id, user.id);
-  if (comment.created_by !== user.id) {
-    throw new ApiError(403, "Only the comment author can edit it.");
-  }
+  await requireBookOwner(metadata, comment.book_id, user.id);
   const body = await readJsonObject(request);
   const content = typeof body.content === "string" ? body.content.trim() : "";
   if (!content || content.length > MAX_COMMENT_LENGTH) {
     throw new ApiError(400, "Comments must be between 1 and 2,000 characters.");
   }
-  if (!(await metadata.updateSharedPageComment(commentId, user.id, content))) {
+  if (!(await metadata.updateSharedPageComment(commentId, content))) {
     throw new ApiError(404, "Comment not found.");
   }
   return { updated: true };
@@ -249,11 +450,8 @@ async function deletePageComment(
   const commentId = parseCommentId(commentIdValue);
   const comment = await metadata.getSharedPageComment(commentId);
   if (!comment || comment.deleted_at) throw new ApiError(404, "Comment not found.");
-  await requireBookMembership(metadata, comment.book_id, user.id);
-  if (comment.created_by !== user.id) {
-    throw new ApiError(403, "Only the comment author can delete it.");
-  }
-  if (!(await metadata.deleteSharedPageComment(commentId, user.id))) {
+  await requireBookOwner(metadata, comment.book_id, user.id);
+  if (!(await metadata.deleteSharedPageComment(commentId))) {
     throw new ApiError(404, "Comment not found.");
   }
   return { deleted: true };
@@ -265,12 +463,12 @@ async function listStrokes(
   user: AuthenticatedUser,
   bookId: string,
 ): Promise<(SharedStroke & { can_edit: boolean })[]> {
-  await requireBookMembership(metadata, bookId, user.id);
+  const role = await getBookMembershipRole(metadata, bookId, user.id);
   const pageNumber = parsePageNumber(url.searchParams.get("page"));
   const strokes = await metadata.listSharedStrokes(bookId, pageNumber);
   return strokes.map((stroke) => ({
     ...stroke,
-    can_edit: stroke.created_by === user.id,
+    can_edit: role === "owner",
   }));
 }
 
@@ -280,7 +478,7 @@ async function createStroke(
   user: AuthenticatedUser,
   bookId: string,
 ): Promise<SharedStroke & { can_edit: true }> {
-  await requireBookMembership(metadata, bookId, user.id);
+  await requireBookOwner(metadata, bookId, user.id);
   const body = await readJsonObject(request);
   const id = typeof body.id === "string" ? body.id : "";
   const pageNumber = parsePageNumber(body.page_number);
@@ -329,7 +527,7 @@ async function deleteStrokes(
   user: AuthenticatedUser,
   bookId: string,
 ): Promise<{ deleted: true }> {
-  await requireBookMembership(metadata, bookId, user.id);
+  await requireBookOwner(metadata, bookId, user.id);
   const body = await readJsonObject(request);
   const ids = body.ids;
   if (
@@ -340,7 +538,7 @@ async function deleteStrokes(
     throw new ApiError(400, "Invalid stroke identifiers.");
   }
   const strokeIds = ids.filter((id): id is string => typeof id === "string");
-  await metadata.deleteSharedStrokes(bookId, strokeIds, user.id);
+  await metadata.deleteSharedStrokes(bookId, strokeIds);
   return { deleted: true };
 }
 
@@ -353,16 +551,13 @@ async function updateStroke(
   requireUuid(strokeId);
   const stroke = await metadata.getSharedStroke(strokeId);
   if (!stroke) throw new ApiError(404, "Stroke not found.");
-  await requireBookMembership(metadata, stroke.book_id, user.id);
-  if (stroke.created_by !== user.id) {
-    throw new ApiError(403, "Only the stroke author can change it.");
-  }
+  await requireBookOwner(metadata, stroke.book_id, user.id);
   const body = await readJsonObject(request);
   if (typeof body.undone !== "boolean") {
     throw new ApiError(400, "Choose whether to undo or redo the stroke.");
   }
   const undoneAt = body.undone ? new Date().toISOString() : null;
-  if (!(await metadata.updateSharedStrokeUndo(strokeId, user.id, undoneAt))) {
+  if (!(await metadata.updateSharedStrokeUndo(strokeId, undoneAt))) {
     throw new ApiError(404, "Stroke not found.");
   }
   return { updated: true };
@@ -375,7 +570,7 @@ async function uploadBook(
   user: AuthenticatedUser,
   roomId: string,
 ): Promise<unknown> {
-  await requireMembership(metadata, roomId, user.id);
+  await requireRoomOwner(metadata, roomId, user.id);
 
   const rawTitle = request.headers.get("X-Book-Title");
   let title = "";
@@ -450,8 +645,7 @@ async function deleteBook(
   requireUuid(bookId);
   const book = await metadata.getBookForDeletion(bookId);
   if (!book) return { deleted: true };
-  await requireMembership(metadata, book.room_id, user.id);
-  if (book.uploaded_by !== user.id) await requireOwner(metadata, book.room_id, user.id);
+  await requireRoomOwner(metadata, book.room_id, user.id);
   await pdfStorage.delete(book.object_key);
   await metadata.deleteBookRecord(bookId);
   return { deleted: true };
@@ -471,7 +665,7 @@ async function renameRoom(
   }
   const room = await metadata.renameRoom(roomId, name);
   if (!room) throw new Error("The room could not be renamed.");
-  return { ...room, is_owner: true };
+  return { ...room, is_owner: true, is_creator: true };
 }
 
 async function deleteRoom(
@@ -505,10 +699,20 @@ async function requireBookMembership(
   bookId: string,
   userId: string,
 ): Promise<void> {
+  await getBookMembershipRole(metadata, bookId, userId);
+}
+
+async function getBookMembershipRole(
+  metadata: CloudMetadataProvider,
+  bookId: string,
+  userId: string,
+): Promise<"owner" | "member"> {
   requireUuid(bookId);
   const roomId = await metadata.getBookRoomId(bookId);
   if (!roomId) throw new ApiError(404, "Shared PDF not found.");
-  await requireMembership(metadata, roomId, userId);
+  const role = await metadata.getRoomMembershipRole(roomId, userId);
+  if (!role) throw new ApiError(403, "You are not a member of this room.");
+  return role;
 }
 
 async function requireOwner(

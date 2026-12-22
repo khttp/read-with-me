@@ -3,6 +3,9 @@ package com.example.musamer.data.remote
 import com.example.musamer.domain.model.BookWithProgress
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
+import com.example.musamer.domain.model.RoomCodeJoinResult
+import com.example.musamer.domain.model.PendingRoomInvitations
+import com.example.musamer.domain.model.RoomMember
 import com.example.musamer.domain.repository.CloudLibraryProvider
 import com.example.musamer.domain.repository.RoomRepository
 import kotlinx.coroutines.flow.Flow
@@ -25,8 +28,8 @@ class CombinedRoomRepository(
     override suspend fun createRoom(name: String): ReadingRoom =
         cloud?.createRoom(name) ?: local.createRoom(name)
 
-    override suspend fun joinRoomByCode(code: String): ReadingRoom =
-        cloud?.joinRoomByCode(code) ?: local.joinRoomByCode(code)
+    override suspend fun joinRoomByCode(code: String): RoomCodeJoinResult =
+        if (cloud != null) cloud.joinRoomByCode(code) else local.joinRoomByCode(code)
 
     override suspend fun renameRoom(roomId: String, newName: String) {
         if (roomId.isSharedId()) {
@@ -65,6 +68,33 @@ class CombinedRoomRepository(
         } else {
             local.removeBook(bookId)
         }
+    }
+
+    override suspend fun inviteRoomUser(roomId: String, username: String) {
+        requireNotNull(cloud) { "Room invitations are unavailable." }
+            .inviteRoomUser(roomId, username)
+    }
+
+    override suspend fun listRoomMembers(roomId: String): List<RoomMember> =
+        requireNotNull(cloud) { "Shared room members are unavailable." }
+            .listRoomMembers(roomId)
+
+    override suspend fun listPendingRoomInvitations(): PendingRoomInvitations =
+        cloud?.listPendingRoomInvitations() ?: PendingRoomInvitations()
+
+    override suspend fun respondToRoomInvitation(invitationId: String, accept: Boolean) {
+        requireNotNull(cloud) { "Room invitations are unavailable." }
+            .respondToRoomInvitation(invitationId, accept)
+    }
+
+    override suspend fun setRoomMemberOwner(roomId: String, userId: String, isOwner: Boolean) {
+        requireNotNull(cloud) { "Room role management is unavailable." }
+            .setRoomMemberOwner(roomId, userId, isOwner)
+    }
+
+    override suspend fun removeRoomMember(roomId: String, userId: String) {
+        requireNotNull(cloud) { "Room member management is unavailable." }
+            .removeRoomMember(roomId, userId)
     }
 
     override suspend fun resolveDocumentUri(documentUri: String): String =
