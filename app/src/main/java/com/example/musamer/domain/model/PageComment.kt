@@ -8,5 +8,7 @@ data class PageComment(
     val content: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val deletedAt: Long?
+    val deletedAt: Long?,
+    val isShared: Boolean = false,
+    val canEdit: Boolean = true
 )

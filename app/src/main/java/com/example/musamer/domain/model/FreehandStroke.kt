@@ -8,5 +8,7 @@ data class FreehandStroke(
     val strokeColor: Int,
     val strokeWidthRatio: Float = 0.005f,
     val createdAt: Long = System.currentTimeMillis(),
-    val undoneAt: Long? = null
+    val undoneAt: Long? = null,
+    val isShared: Boolean = false,
+    val canEdit: Boolean = true
 )

@@ -1,11 +1,30 @@
 import { ApiError } from "./errors";
 import type { AuthenticatedUser } from "./auth";
-import type { CloudMetadataProvider, CloudRoom } from "./metadata";
+import type {
+  CloudMetadataProvider,
+  CloudRoom,
+  SharedPageComment,
+  SharedStroke,
+} from "./metadata";
 import { createCloudProviders } from "./providers";
 import type { PdfStorageProvider } from "./storage";
 import type { WorkerEnv } from "./env";
 
 const MAX_UPLOAD_BYTES = 95 * 1024 * 1024;
+const MAX_COMMENT_LENGTH = 2000;
+const MAX_HIGHLIGHT_POINTS = 5000;
+const MAX_HIGHLIGHT_POINTS_LENGTH = 250000;
+const HIGHLIGHT_STROKE_WIDTH_RATIO = 0.035;
+const PEN_STROKE_WIDTH_RATIO = 0.005;
+const HIGHLIGHT_COLORS = new Set([0x66ffe16a, 0x6656c99a, 0x66f48fb1]);
+const PEN_COLORS = new Set([
+  0xff1565c0 | 0,
+  0xff212121 | 0,
+  0xffd32f2f | 0,
+  0xff388e3c | 0,
+  0xff7b1fa2 | 0,
+  0xffef6c00 | 0,
+]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -37,6 +56,50 @@ export default {
       }
       if (parts.length === 2 && parts[1] === "books" && request.method === "GET") {
         return json(await metadata.listBooks(user.id));
+      }
+      if (parts.length === 4 && parts[1] === "books" && parts[3] === "comments") {
+        if (request.method === "GET") {
+          return json(await listPageComments(url, metadata, user, parts[2]));
+        }
+        if (request.method === "POST") {
+          return json(await createPageComment(request, metadata, user, parts[2]), 201);
+        }
+      }
+      if (
+        parts.length === 4 &&
+        parts[1] === "books" &&
+        (parts[3] === "strokes" || parts[3] === "highlights")
+      ) {
+        if (request.method === "GET") {
+          return json(await listStrokes(url, metadata, user, parts[2]));
+        }
+        if (request.method === "POST") {
+          return json(await createStroke(request, metadata, user, parts[2]), 201);
+        }
+      }
+      if (
+        parts.length === 5 &&
+        parts[1] === "books" &&
+        (parts[3] === "strokes" || parts[3] === "highlights") &&
+        parts[4] === "erase" &&
+        request.method === "POST"
+      ) {
+        return json(await deleteStrokes(request, metadata, user, parts[2]));
+      }
+      if (parts.length === 3 && parts[1] === "comments") {
+        if (request.method === "PATCH") {
+          return json(await updatePageComment(request, metadata, user, parts[2]));
+        }
+        if (request.method === "DELETE") {
+          return json(await deletePageComment(metadata, user, parts[2]));
+        }
+      }
+      if (
+        parts.length === 3 &&
+        (parts[1] === "strokes" || parts[1] === "highlights") &&
+        request.method === "PATCH"
+      ) {
+        return json(await updateStroke(request, metadata, user, parts[2]));
       }
       if (parts.length === 3 && parts[1] === "rooms" && parts[2] === "join" && request.method === "POST") {
         return json(await joinRoom(request, metadata, user));
@@ -108,6 +171,201 @@ async function listBooks(
 ): Promise<unknown[]> {
   await requireMembership(metadata, roomId, user.id);
   return metadata.getRoomBooks(roomId, user.id);
+}
+
+async function listPageComments(
+  url: URL,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  bookId: string,
+): Promise<(SharedPageComment & { can_edit: boolean })[]> {
+  await requireBookMembership(metadata, bookId, user.id);
+  const pageNumber = parsePageNumber(url.searchParams.get("page"));
+  const comments = await metadata.listSharedPageComments(bookId, pageNumber);
+  return comments.map((comment) => ({ ...comment, can_edit: comment.created_by === user.id }));
+}
+
+async function createPageComment(
+  request: Request,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  bookId: string,
+): Promise<SharedPageComment & { can_edit: true }> {
+  await requireBookMembership(metadata, bookId, user.id);
+  const body = await readJsonObject(request);
+  const pageNumber = parsePageNumber(body.page_number);
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  const anchorText = body.anchor_text;
+  if (!content || content.length > MAX_COMMENT_LENGTH) {
+    throw new ApiError(400, "Comments must be between 1 and 2,000 characters.");
+  }
+  if (
+    anchorText !== undefined &&
+    anchorText !== null &&
+    (typeof anchorText !== "string" || anchorText.length > MAX_COMMENT_LENGTH)
+  ) {
+    throw new ApiError(400, "The selected text is too long to attach to a comment.");
+  }
+  const comment = await metadata.createSharedPageComment({
+    bookId,
+    pageNumber,
+    anchorText: typeof anchorText === "string" ? anchorText : null,
+    content,
+    userId: user.id,
+  });
+  if (!comment) throw new Error("The shared comment could not be created.");
+  return { ...comment, can_edit: true };
+}
+
+async function updatePageComment(
+  request: Request,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  commentIdValue: string,
+): Promise<{ updated: true }> {
+  const commentId = parseCommentId(commentIdValue);
+  const comment = await metadata.getSharedPageComment(commentId);
+  if (!comment || comment.deleted_at) throw new ApiError(404, "Comment not found.");
+  await requireBookMembership(metadata, comment.book_id, user.id);
+  if (comment.created_by !== user.id) {
+    throw new ApiError(403, "Only the comment author can edit it.");
+  }
+  const body = await readJsonObject(request);
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  if (!content || content.length > MAX_COMMENT_LENGTH) {
+    throw new ApiError(400, "Comments must be between 1 and 2,000 characters.");
+  }
+  if (!(await metadata.updateSharedPageComment(commentId, user.id, content))) {
+    throw new ApiError(404, "Comment not found.");
+  }
+  return { updated: true };
+}
+
+async function deletePageComment(
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  commentIdValue: string,
+): Promise<{ deleted: true }> {
+  const commentId = parseCommentId(commentIdValue);
+  const comment = await metadata.getSharedPageComment(commentId);
+  if (!comment || comment.deleted_at) throw new ApiError(404, "Comment not found.");
+  await requireBookMembership(metadata, comment.book_id, user.id);
+  if (comment.created_by !== user.id) {
+    throw new ApiError(403, "Only the comment author can delete it.");
+  }
+  if (!(await metadata.deleteSharedPageComment(commentId, user.id))) {
+    throw new ApiError(404, "Comment not found.");
+  }
+  return { deleted: true };
+}
+
+async function listStrokes(
+  url: URL,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  bookId: string,
+): Promise<(SharedStroke & { can_edit: boolean })[]> {
+  await requireBookMembership(metadata, bookId, user.id);
+  const pageNumber = parsePageNumber(url.searchParams.get("page"));
+  const strokes = await metadata.listSharedStrokes(bookId, pageNumber);
+  return strokes.map((stroke) => ({
+    ...stroke,
+    can_edit: stroke.created_by === user.id,
+  }));
+}
+
+async function createStroke(
+  request: Request,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  bookId: string,
+): Promise<SharedStroke & { can_edit: true }> {
+  await requireBookMembership(metadata, bookId, user.id);
+  const body = await readJsonObject(request);
+  const id = typeof body.id === "string" ? body.id : "";
+  const pageNumber = parsePageNumber(body.page_number);
+  const points = typeof body.points === "string" ? body.points : "";
+  const strokeColor = body.stroke_color;
+  const strokeWidthRatio = body.stroke_width_ratio;
+  const strokeType = body.stroke_type ?? "highlighter";
+  if (!UUID_PATTERN.test(id)) throw new ApiError(400, "Invalid stroke identifier.");
+  if (!isValidHighlightPoints(points)) {
+    throw new ApiError(400, "The stroke data is invalid or too large.");
+  }
+  if (strokeType !== "pen" && strokeType !== "highlighter") {
+    throw new ApiError(400, "Invalid stroke type.");
+  }
+  const allowedColors = strokeType === "pen" ? PEN_COLORS : HIGHLIGHT_COLORS;
+  const expectedWidth = strokeType === "pen"
+    ? PEN_STROKE_WIDTH_RATIO
+    : HIGHLIGHT_STROKE_WIDTH_RATIO;
+  if (typeof strokeColor !== "number" || !allowedColors.has(strokeColor)) {
+    throw new ApiError(400, `Choose one of the available ${strokeType} colors.`);
+  }
+  if (
+    typeof strokeWidthRatio !== "number" ||
+    !Number.isFinite(strokeWidthRatio) ||
+    Math.abs(strokeWidthRatio - expectedWidth) > 0.00001
+  ) {
+    throw new ApiError(400, "Invalid stroke width.");
+  }
+  const stroke = await metadata.createSharedStroke({
+    id,
+    bookId,
+    pageNumber,
+    points,
+    strokeColor,
+    strokeWidthRatio,
+    strokeType,
+    userId: user.id,
+  });
+  if (!stroke) throw new Error("The shared stroke could not be created.");
+  return { ...stroke, can_edit: true };
+}
+
+async function deleteStrokes(
+  request: Request,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  bookId: string,
+): Promise<{ deleted: true }> {
+  await requireBookMembership(metadata, bookId, user.id);
+  const body = await readJsonObject(request);
+  const ids = body.ids;
+  if (
+    !Array.isArray(ids) ||
+    ids.length > 100 ||
+    ids.some((id) => typeof id !== "string" || !UUID_PATTERN.test(id))
+  ) {
+    throw new ApiError(400, "Invalid stroke identifiers.");
+  }
+  const strokeIds = ids.filter((id): id is string => typeof id === "string");
+  await metadata.deleteSharedStrokes(bookId, strokeIds, user.id);
+  return { deleted: true };
+}
+
+async function updateStroke(
+  request: Request,
+  metadata: CloudMetadataProvider,
+  user: AuthenticatedUser,
+  strokeId: string,
+): Promise<{ updated: true }> {
+  requireUuid(strokeId);
+  const stroke = await metadata.getSharedStroke(strokeId);
+  if (!stroke) throw new ApiError(404, "Stroke not found.");
+  await requireBookMembership(metadata, stroke.book_id, user.id);
+  if (stroke.created_by !== user.id) {
+    throw new ApiError(403, "Only the stroke author can change it.");
+  }
+  const body = await readJsonObject(request);
+  if (typeof body.undone !== "boolean") {
+    throw new ApiError(400, "Choose whether to undo or redo the stroke.");
+  }
+  const undoneAt = body.undone ? new Date().toISOString() : null;
+  if (!(await metadata.updateSharedStrokeUndo(strokeId, user.id, undoneAt))) {
+    throw new ApiError(404, "Stroke not found.");
+  }
+  return { updated: true };
 }
 
 async function uploadBook(
@@ -242,6 +500,17 @@ async function requireMembership(
   }
 }
 
+async function requireBookMembership(
+  metadata: CloudMetadataProvider,
+  bookId: string,
+  userId: string,
+): Promise<void> {
+  requireUuid(bookId);
+  const roomId = await metadata.getBookRoomId(bookId);
+  if (!roomId) throw new ApiError(404, "Shared PDF not found.");
+  await requireMembership(metadata, roomId, userId);
+}
+
 async function requireOwner(
   metadata: CloudMetadataProvider,
   roomId: string,
@@ -262,6 +531,55 @@ function randomCode(): string {
 
 function requireUuid(value: string): void {
   if (!UUID_PATTERN.test(value)) throw new ApiError(400, "Invalid resource identifier.");
+}
+
+function parsePageNumber(value: unknown): number {
+  const pageNumber = typeof value === "number"
+    ? value
+    : typeof value === "string" && value.trim().length > 0
+      ? Number(value)
+      : Number.NaN;
+  if (!Number.isSafeInteger(pageNumber) || pageNumber < 0 || pageNumber > 10000) {
+    throw new ApiError(400, "Invalid page number.");
+  }
+  return pageNumber;
+}
+
+function parseCommentId(value: string): number {
+  if (!/^[1-9]\d{0,15}$/.test(value)) throw new ApiError(400, "Invalid comment identifier.");
+  const id = Number(value);
+  if (!Number.isSafeInteger(id)) throw new ApiError(400, "Invalid comment identifier.");
+  return id;
+}
+
+async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    throw new ApiError(400, "The request body must contain valid JSON.");
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new ApiError(400, "The request body must be a JSON object.");
+  }
+  return body as Record<string, unknown>;
+}
+
+function isValidHighlightPoints(points: string): boolean {
+  if (points.length === 0 || points.length > MAX_HIGHLIGHT_POINTS_LENGTH) return false;
+  const entries = points.split(";");
+  if (entries.length > MAX_HIGHLIGHT_POINTS) return false;
+  return entries.every((entry) => {
+    const coordinates = entry.split(",");
+    if (coordinates.length !== 2 || coordinates.some((coordinate) => coordinate.trim() === "")) {
+      return false;
+    }
+    const numericPattern = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+    if (coordinates.some((coordinate) => !numericPattern.test(coordinate.trim()))) return false;
+    const x = Number(coordinates[0]);
+    const y = Number(coordinates[1]);
+    return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 1 && y >= 0 && y <= 1;
+  });
 }
 
 function json(value: unknown, status = 200): Response {

@@ -8,6 +8,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.util.LruCache
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.legere.pdfiumandroid.suspend.PdfiumCoreKt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +39,7 @@ internal class PdfDocumentSession(context: Context, private val uri: Uri) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pdfiumCore by lazy { PdfiumCoreKt(Dispatchers.IO) }
     private var pdfDocument: io.legere.pdfiumandroid.suspend.PdfDocumentKt? = null
+    private var textRecognizer: TextRecognizer? = null
 
     @Volatile private var isClosed = false
 
@@ -120,7 +124,13 @@ internal class PdfDocumentSession(context: Context, private val uri: Uri) {
                     } else bmpAfterLock
 
                     val textLines = if (txtAfterLock == null) {
-                        val lines = page.extractPdfiumText(pageW.toFloat(), pageH.toFloat())
+                        val embeddedLines = page.extractPdfiumText(pageW.toFloat(), pageH.toFloat())
+                        val lines = embeddedLines.ifEmpty {
+                            val recognizer = textRecognizer ?: TextRecognition
+                                .getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                .also { textRecognizer = it }
+                            bitmap.recognizeTextLines(recognizer)
+                        }
                         textCache.put(pageNumber, lines)
                         lines
                     } else txtAfterLock
@@ -140,6 +150,8 @@ internal class PdfDocumentSession(context: Context, private val uri: Uri) {
             renderMutex.withLock {
                 runCatching { pdfDocument?.close() }
                 pdfDocument = null
+                textRecognizer?.close()
+                textRecognizer = null
             }
             cleanupScope.cancel()
         }

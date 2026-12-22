@@ -19,7 +19,7 @@ The app is a **local-first Android prototype** built with Kotlin and Jetpack Com
 - Erase saved pen or marker strokes by dragging the eraser across them.
 - Return to Home when leaving the reader and reopen the last book from its room.
 
-Guest mode bypasses Supabase and uses the same local Room database as before. The app does not yet have real multi-user rooms, invitations, cloud file storage, synchronization, or book-level notes. Hand-drawn marker strokes are available, while persistent text-range highlights are not yet implemented. The current PDF picker stores a **document URI** and permission to read the selected file. It does not copy or upload the PDF. Android Room is the app's local SQLite database; it is unrelated to the app feature called a reading room.
+Guest mode bypasses Supabase and uses the same local Room database as before. Signed-in members can collaborate in shared rooms with shared page comments and new pen/highlighter strokes. Reading progress remains device-local, as do pen strokes already saved locally for shared PDFs. The current PDF picker stores a **document URI** and permission to read the selected file; local PDFs are not uploaded. Android Room is the app's local SQLite database; it is unrelated to the app feature called a reading room.
 
 The requirements and intended larger roadmap live in [`requirement.md`](../requirement.md).
 
@@ -103,7 +103,7 @@ This demonstrates a common local-data pattern: **write to the database, observe 
 4. When the user taps a book, the reader asks for its `BookReadingProgressEntity` by book ID.
 5. `PdfRenderer` opens a file descriptor for the URI and renders individual pages into bitmaps.
 
-On Android 15 (API 35) and newer, the reader first asks `PdfRenderer.Page` for embedded text and bounds. If that returns no text, or the Android version is older, it runs the rendered page bitmap through bundled on-device ML Kit text recognition. The resulting lines are placed over the bitmap as transparent Compose text inside a `SelectionContainer`, so a long press can select and copy without changing how the page looks. OCR runs on the phone; the Latin model adds some size to the app, and scanned Arabic pages are not recognized by this model. `PdfDocument` keeps one recognizer for the reader session and closes it with `DisposableEffect` when the reader leaves composition.
+The reader first extracts embedded text and bounds from the PDF with PDFium. If a page has no embedded text, it runs the rendered page bitmap through on-device ML Kit text recognition. The resulting lines are placed over the bitmap as transparent Compose text inside a `SelectionContainer`, so a long press can select and copy without changing how the page looks. OCR runs on the phone; the Latin model adds some size to the APK, and scanned Arabic pages are not recognized by this model. `PdfDocumentSession` keeps one recognizer for the PDF session and closes it when the reader leaves composition.
 
 Compose `SelectionState` exposes the text currently selected in the container. The reader uses that value to offer **Comment on selection**. The saved comment stores the selected quote internally to find its position on the page, but the comments dialog displays only the user's note. For anchored comments, the reader matches the saved quote to the page's extracted text and places a comment icon at the start of its line. Tapping the marker opens that page's comments. The marker location is inferred from the text and may be unavailable if extraction does not match the saved quote.
 
@@ -187,9 +187,9 @@ The PDF reader uses Android's `PdfRenderer`. It creates a `LazyColumn` with one 
 
 Pinch zoom watches pointer events before the list handles them. It measures the distance between two pressed fingers and scales the page width as that distance changes. It consumes the gesture only while at least two fingers are down; a one-finger drag is left for the `LazyColumn` so normal vertical scrolling continues. The toolbar uses the same zoom value and limits (50% to 250%).
 
-The toolbar's pen button switches to drawing mode, which replaces the regular reader toolbar with a focused annotation bar. A drag on a page creates normalized x/y points between 0 and 1. Pen strokes and broad, translucent marker strokes use the same `freehand_strokes` table and undo/redo history. Marker colors include yellow, mint, and pink. Because strokes are relative to the page, they scale with zoom. Drawing mode temporarily disables one-finger page scrolling so a drag draws; choose Done to scroll again. These annotations are local and are not shared or synchronized.
+The toolbar's pen button switches to drawing mode, which replaces the regular reader toolbar with a focused annotation bar. A drag on a page creates normalized x/y points between 0 and 1. Local/guest books store pen and marker strokes in the local `freehand_strokes` table. New strokes on shared-room books, whether pen or marker, are stored through the Worker and shared with room members. Previously saved local strokes on a shared book remain local. Marker colors include yellow, mint, and pink. Because strokes are relative to the page, they scale with zoom. Drawing mode temporarily disables one-finger page scrolling so a drag draws; choose Done to scroll again.
 
-The reader prefers Android's embedded PDF text API on Android 15 (API 35) or newer. When that has no text, an on-device ML Kit recognizer reads the page bitmap and returns line text plus bounds. The code places each line as invisible selectable Compose text over the same page image, allowing long-press selection without changing the visual PDF. This OCR uses ML Kit's bundled Latin model; it works offline but adds to the APK size. The marker tool draws over page content and works independently of text selection; it currently highlights with a finger drag rather than converting a selected text range into a saved highlight.
+The reader extracts embedded PDF text with PDFium. When a page has no text layer, an on-device ML Kit recognizer reads the page bitmap and returns line text plus bounds. The code places each line as invisible selectable Compose text over the same page image, allowing long-press selection without changing the visual PDF. This OCR uses ML Kit's bundled Latin model; it works offline but adds to the APK size. The marker tool draws over page content and works independently of text selection; it currently highlights with a finger drag rather than converting a selected text range into a saved highlight.
 
 ## 6. Database tables in the prototype
 
@@ -202,7 +202,7 @@ The reader prefers Android's embedded PDF text API on Android 15 (API 35) or new
 | `page_comments` | Page comments for a PDF URI and page, optionally tied to a selected quote. | Auto-generated integer `id`; optional `anchor_text`; soft-delete timestamp. |
 | `freehand_strokes` | Freehand ink strokes by room book and PDF page. | UUID `id`; `book_id` references a book; normalized points. |
 
-One current limitation: comments use the document URI rather than the room-book ID. If the same local PDF is added to more than one room, the same page comments can appear for both entries. A future data-model change should associate comments with the book ID.
+Comment storage is selected by book type: local/guest books read and write comments in Room by document URI; shared-room books read and write comments through the Worker by room-book ID. These sources are not merged. Older device-local comments on a shared PDF remain on that device but are not shown in the shared-room comment list. If the same local PDF is added to more than one local room, the same page comments can appear for both entries.
 
 ## 7. How to add the next feature
 
@@ -378,8 +378,9 @@ The future progress record should be unique by **user ID + book ID**, not only b
 | --- | --- | --- |
 | Room | SQLite row with a locally generated UUID. | PostgreSQL room with owner and membership rows. |
 | Book | SQLite row with a local document URI. | PostgreSQL metadata with a logical storage key; PDF bytes in private R2. |
-| Progress | Per-book page/zoom in local SQLite. | Per-user/per-book row in PostgreSQL, cached locally, optionally shared. |
-| Comment | Local SQLite row keyed by document URI and page. | PostgreSQL row keyed by book/user/page, with shared/private visibility and RLS. |
+| Progress | Per-book page/zoom in local SQLite. | Still device-local. |
+| Comment | Local SQLite row keyed by document URI and page. | Shared PostgreSQL row keyed by book and page, with author ownership and room-member access. |
+| Stroke | Local `freehand_strokes` row. | New pen and highlighter strokes share a room-scoped cloud row; older device-local strokes remain on that device. |
 
 Moving to this design is not a one-time database copy. A local URI must be replaced with an uploaded object, room/book records must be associated with authenticated users, and local changes need a sync policy. The existing UUID IDs and repository interface help, but the data model and repository implementations will need to grow.
 
@@ -393,7 +394,7 @@ The requirement roadmap suggests this order:
 4. **Implement authentication and profiles.** Store the session safely and send the access token with API requests.
 5. **Implement real rooms, memberships, and invitations.** Test that members can access room data and nonmembers cannot.
 6. **Implement private PDF upload/download.** Add Worker authorization and R2 storage; test authorization independently from the UI.
-7. **Move annotations and progress to shared data models.** Add ownership, shared/private visibility, and per-user progress rules.
+7. **Extend shared annotation sync.** Shared comments and new pen/highlighter strokes are implemented; consider syncing progress and adding offline writes/reconciliation next.
 8. **Add offline sync and retries.** Use a local pending queue, idempotent writes, and a clear conflict policy. Add realtime only as an optimization.
 
 At each stage, keep the current local UI talking to a repository contract. The UI should ask for actions like `observeBooks(roomId)` or `addComment(...)`; it should not contain HTTP URLs, SQL, JWT parsing, or R2 credentials.

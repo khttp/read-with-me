@@ -1,8 +1,8 @@
 # Musamer
 
-A local-first Android app for reading PDFs in room-based libraries. The project is being built as a learning path through Kotlin, Jetpack Compose, Android storage, Room/SQLite, PDF rendering, and—later—backend synchronization.
+A local-first Android app for reading PDFs in room-based libraries, built with Kotlin, Jetpack Compose, Android storage, Room/SQLite, PDF rendering, and an optional shared-room backend.
 
-> **Current status:** rooms, books, reading progress, comments, and annotations are stored on the device. Supabase email authentication and user profiles are implemented as an optional first backend step. Rooms are still device-local; shared rooms, cloud PDF storage, and synchronization are not implemented. The room sync button is currently a visual placeholder.
+> **Current status:** guest rooms, reading progress, comments, and pen marks are stored on the device. Signed-in members can use shared rooms with cloud PDFs, page comments, and all new pen/highlighter strokes; reading progress remains device-local.
 
 ## What works today
 
@@ -11,14 +11,14 @@ A local-first Android app for reading PDFs in room-based libraries. The project 
 - Scroll through pages, navigate by page number, hide/show the bottom toolbar, and zoom with the controls or a focal-point two-finger pinch; recently viewed pages reload instantly from an in-memory cache.
 - Save reading position and zoom for each book. Return to Home and resume the last book from its room.
 - Select PDF text. The reader uses embedded PDF text where supported and on-device Latin text recognition as a fallback.
-- Add page comments or comments anchored to selected text. Anchored comments show a comment icon beside matching text.
+- Add page comments or comments anchored to selected text. Comments sync for shared-room books; anchored comments show a comment icon beside matching text.
 - Draw with a color-selectable pen or translucent highlighter, erase whole strokes by dragging across them, and undo or redo remaining strokes.
 - Install the debug APK on a connected phone or transfer it to another Android device.
 - Continue as a guest without an account; guest rooms, comments, annotations, and progress stay on that phone.
 - Switch between light and dark appearance; the preference is remembered across launches.
 - Zoom the PDF and pan horizontally with page positions synchronized across the whole document.
 
-PDFs are opened from a persisted Android document URI; the app does not upload or copy them to a server. Room data, comments, progress, and strokes are local to this installation.
+Local PDFs are opened from a persisted Android document URI and are not uploaded. Shared-room PDFs, comments, and new pen/highlighter strokes are stored in cloud services; guest/local room data and reading progress stay on this installation. Existing pen strokes on shared PDFs remain local.
 
 ## Project stack
 
@@ -39,9 +39,9 @@ The app can run fully offline. To enable account creation and sign-in:
 3. In the Supabase SQL editor, run [`database/sql/V1__create_profiles.sql`](database/sql/V1__create_profiles.sql).
 4. Sync Gradle and rebuild the app. New accounts may need to confirm their email before signing in, depending on the project's Auth settings.
 
-Never put a Supabase service-role or secret key in the Android app. Row-level security restricts each authenticated user to their own profile. Signing in does not make existing local rooms shared; shared rooms require server-backed membership and synchronization, which are future work.
+Never put a Supabase service-role or secret key in the Android app. Row-level security restricts each authenticated user to their own profile. Signing in does not make existing local rooms shared; create or join a shared room to collaborate.
 
-The planned shared backend is described in [`requirement.md`](requirement.md). The detailed learning guide is [`docs/STUDY_GUIDE.md`](docs/STUDY_GUIDE.md).
+Shared-room backend setup is documented in [`cloudflare/worker/README.md`](cloudflare/worker/README.md), and the detailed learning guide is [`docs/STUDY_GUIDE.md`](docs/STUDY_GUIDE.md).
 
 ## Build the installable APK
 
@@ -120,7 +120,7 @@ Supabase currently stores accounts and profiles only. Room remains the source of
 - Text recognition fallback currently uses the Latin ML Kit model; scanned Arabic text is not recognized by it.
 - Text comment markers are positioned by matching extracted text, so a marker may be missing when extraction does not match the saved quote.
 - Room codes (`XXXX-XXXX`) are local identifiers for convenient sharing; they are not invitations, and joining a room by code is not implemented yet.
-- Room sync, shared notes, and cloud uploads are not implemented yet.
+- Shared comments and all new freehand strokes sync for shared-room PDFs; reading progress remains local.
 
 ## License
 

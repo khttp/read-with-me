@@ -32,6 +32,7 @@ import com.example.musamer.domain.model.PageComment
 internal fun PageCommentsSheet(
     pageNumber: Int,
     commentsOnPage: List<PageComment>,
+    isSharedRoom: Boolean,
     commentDraft: String,
     editingCommentId: Long?,
     editCommentDraft: String,
@@ -39,7 +40,7 @@ internal fun PageCommentsSheet(
     onEditCommentDraftChange: (String) -> Unit,
     onStartEditing: (PageComment) -> Unit,
     onCancelEditing: () -> Unit,
-    onSaveEdit: (Long, String) -> Unit,
+    onSaveEdit: (PageComment, String) -> Unit,
     onRequestDelete: (PageComment) -> Unit,
     onAddComment: (String) -> Unit,
     onDismiss: () -> Unit
@@ -97,7 +98,9 @@ internal fun PageCommentsSheet(
                                 TextButton(onClick = onCancelEditing) { Text("Cancel") }
                                 FilledTonalButton(
                                     enabled = editCommentDraft.isNotBlank(),
-                                    onClick = { onSaveEdit(comment.id, editCommentDraft.trim()) }
+                                    onClick = {
+                                        onSaveEdit(comment, editCommentDraft.trim())
+                                    }
                                 ) { Text("Save") }
                             }
                         } else {
@@ -105,12 +108,14 @@ internal fun PageCommentsSheet(
                                 text = "${index + 1}. ${comment.content}",
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(onClick = { onStartEditing(comment) }) { Text("Edit") }
-                                TextButton(onClick = { onRequestDelete(comment) }) { Text("Delete") }
+                            if (comment.canEdit) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(onClick = { onStartEditing(comment) }) { Text("Edit") }
+                                    TextButton(onClick = { onRequestDelete(comment) }) { Text("Delete") }
+                                }
                             }
                         }
                     }
@@ -130,7 +135,7 @@ internal fun PageCommentsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Saved on this device",
+                    text = if (isSharedRoom) "Shared with this room" else "Saved on this device",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

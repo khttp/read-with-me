@@ -1,6 +1,7 @@
 package com.example.musamer.ui.reader
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,16 +56,24 @@ import com.example.musamer.R
 import com.example.musamer.domain.model.FreehandStroke
 import com.example.musamer.domain.repository.AnnotationRepository
 import com.example.musamer.domain.repository.CommentRepository
+import com.example.musamer.domain.repository.SharedRoomAnnotationsRepository
+import com.example.musamer.domain.repository.SharedStrokeType
 import java.util.UUID
 import kotlin.math.hypot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun PdfPage(
     annotationRepository: AnnotationRepository,
     commentRepository: CommentRepository,
+    sharedAnnotationRepository: SharedRoomAnnotationsRepository?,
+    sharedBookId: String?,
     bookId: String,
     uri: Uri,
+    commentDocumentUri: String,
     pageNumber: Int,
     targetWidth: Int,
     zoom: Float,
@@ -80,6 +90,7 @@ internal fun PdfPage(
     onOpenTextComment: () -> Unit,
     onSelectionChanged: (String?, () -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val initialCached = remember(session, pageNumber, targetWidth) {
         session.getCachedPage(pageNumber, targetWidth)
@@ -97,11 +108,24 @@ internal fun PdfPage(
         annotationRepository.observeFreehandStrokes(bookId, pageNumber)
     }
     val savedStrokes by strokesFlow.collectAsState(initial = emptyList())
-    val currentSavedStrokes by rememberUpdatedState(savedStrokes)
-    val pageCommentsFlow = remember(commentRepository, uri, pageNumber) {
-        commentRepository.observePageComments(uri.toString(), pageNumber)
+    val pageCommentsFlow = remember(commentRepository, commentDocumentUri, pageNumber) {
+        commentRepository.observePageComments(commentDocumentUri, pageNumber)
     }
     val pageComments by pageCommentsFlow.collectAsState(initial = emptyList())
+    val sharedStrokesFlow: Flow<List<FreehandStroke>> = remember(
+        sharedAnnotationRepository,
+        sharedBookId,
+        pageNumber
+    ) {
+        if (sharedAnnotationRepository == null || sharedBookId == null) {
+            flowOf(emptyList())
+        } else {
+            sharedAnnotationRepository.observeSharedStrokes(sharedBookId, pageNumber)
+        }
+    }
+    val sharedStrokes by sharedStrokesFlow.collectAsState(initial = emptyList())
+    val allSavedStrokes = savedStrokes + sharedStrokes
+    val currentSavedStrokes by rememberUpdatedState(allSavedStrokes)
     val selectionState = rememberSelectionState()
     val eraserCursorColor = MaterialTheme.colorScheme.primary
     val selectedQuote = selectionState.selectedTexts.joinToString(" ") { it.text }.trim()
@@ -176,8 +200,12 @@ internal fun PdfPage(
                             val erasedStrokeIds = mutableSetOf<String>()
                             fun eraseAt(position: Offset) {
                                 activeStroke = listOf(position.toNormalized(canvasWidth, canvasHeight))
-                                val hitIds = currentSavedStrokes.asSequence()
-                                    .filter { it.undoneAt == null && it.id !in erasedStrokeIds }
+                                val hitStrokes = currentSavedStrokes.asSequence()
+                                    .filter {
+                                        it.undoneAt == null &&
+                                            it.id !in erasedStrokeIds &&
+                                            (!it.isShared || it.canEdit)
+                                    }
                                     .filter { stroke ->
                                         isNearStroke(
                                             position = position,
@@ -188,12 +216,33 @@ internal fun PdfPage(
                                             strokeWidthRatio = stroke.strokeWidthRatio
                                         )
                                     }
-                                    .map { it.id }
                                     .toList()
-                                if (hitIds.isNotEmpty()) {
-                                    erasedStrokeIds.addAll(hitIds)
+                                if (hitStrokes.isNotEmpty()) {
+                                    erasedStrokeIds.addAll(hitStrokes.map(FreehandStroke::id))
                                     scope.launch {
-                                        annotationRepository.eraseFreehandStrokes(hitIds)
+                                        try {
+                                            val localIds = hitStrokes.filterNot(FreehandStroke::isShared)
+                                                .map(FreehandStroke::id)
+                                            val sharedIds = hitStrokes.filter(FreehandStroke::isShared)
+                                                .map(FreehandStroke::id)
+                                            if (localIds.isNotEmpty()) {
+                                                annotationRepository.eraseFreehandStrokes(localIds)
+                                            }
+                                            if (sharedIds.isNotEmpty()) {
+                                                requireNotNull(sharedAnnotationRepository)
+                                                    .eraseSharedStrokes(
+                                                        requireNotNull(sharedBookId),
+                                                        sharedIds
+                                                    )
+                                            }
+                                        } catch (error: Exception) {
+                                            if (error is CancellationException) throw error
+                                            Toast.makeText(
+                                                context,
+                                                error.message ?: "The stroke could not be erased.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
                                     }
                                 }
                             }
@@ -235,8 +284,8 @@ internal fun PdfPage(
                                 activeStroke = emptyList()
                                 if (shouldSaveStroke && !eraserMode && points.isNotEmpty()) {
                                     scope.launch {
-                                        annotationRepository.addFreehandStroke(
-                                            FreehandStroke(
+                                        try {
+                                            val stroke = FreehandStroke(
                                                 id = UUID.randomUUID().toString(),
                                                 bookId = bookId,
                                                 pageNumber = pageNumber,
@@ -246,7 +295,25 @@ internal fun PdfPage(
                                                 strokeWidthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
                                                 else FREEHAND_STROKE_WIDTH_RATIO
                                             )
-                                        )
+                                            if (sharedBookId != null) {
+                                                requireNotNull(sharedAnnotationRepository) {
+                                                    "Shared strokes are unavailable."
+                                                }.addSharedStroke(
+                                                    stroke,
+                                                    if (highlighterMode) SharedStrokeType.HIGHLIGHTER
+                                                    else SharedStrokeType.PEN
+                                                )
+                                            } else {
+                                                annotationRepository.addFreehandStroke(stroke)
+                                            }
+                                        } catch (error: Exception) {
+                                            if (error is CancellationException) throw error
+                                            Toast.makeText(
+                                                context,
+                                                error.message ?: "The stroke could not be saved.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
                                     }
                                 }
                             }
@@ -256,7 +323,7 @@ internal fun PdfPage(
                     }
                     Canvas(modifier = drawingModifier) {
                         if (showAnnotations) {
-                            savedStrokes.filter { it.undoneAt == null }.forEach { stroke ->
+                            allSavedStrokes.filter { it.undoneAt == null }.forEach { stroke ->
                                 drawFreehandStroke(
                                     points = decodePoints(stroke.points),
                                     color = stroke.strokeColor,
@@ -305,7 +372,7 @@ internal fun PdfPage(
                             }
                         }
                     }
-                    if (!drawingMode && selectableLines.isNotEmpty()) {
+                    if (showAnnotations && !drawingMode && selectableLines.isNotEmpty()) {
                         pageComments.forEach { comment ->
                             val quoteStart = comment.anchorText
                                 ?.normalizedForMatching()

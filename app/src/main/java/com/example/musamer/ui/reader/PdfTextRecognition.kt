@@ -1,7 +1,16 @@
 package com.example.musamer.ui.reader
 
 import android.graphics.RectF
+import android.graphics.Bitmap
+import android.util.Log
+import com.google.android.gms.tasks.Task
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognizer
 import io.legere.pdfiumandroid.suspend.PdfPageKt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** A selectable text line positioned over its matching line in the rendered PDF page. */
 internal data class PdfTextLine(
@@ -71,6 +80,44 @@ internal suspend fun PdfPageKt.extractPdfiumText(
             lines
         }
     }.getOrDefault(emptyList())
+}
+
+internal suspend fun Bitmap.recognizeTextLines(
+    recognizer: TextRecognizer
+): List<PdfTextLine> {
+    val result = try {
+        recognizer.process(InputImage.fromBitmap(this, 0)).awaitResult()
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
+        Log.w("PdfTextRecognition", "On-device OCR could not read this PDF page.", error)
+        return emptyList()
+    }
+
+    return result.textBlocks.flatMap { block ->
+        block.lines.mapNotNull { line ->
+            val bounds = line.boundingBox ?: return@mapNotNull null
+            if (bounds.width() <= 0 || bounds.height() <= 0) return@mapNotNull null
+            PdfTextLine(
+                text = line.text,
+                left = (bounds.left.toFloat() / width).coerceIn(0f, 1f),
+                top = (bounds.top.toFloat() / height).coerceIn(0f, 1f),
+                right = (bounds.right.toFloat() / width).coerceIn(0f, 1f),
+                lineHeight = (bounds.height().toFloat() / height).coerceIn(0f, 1f)
+            )
+        }
+    }
+}
+
+private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
+    addOnSuccessListener { result ->
+        if (continuation.isActive) continuation.resume(result)
+    }
+    addOnFailureListener { error ->
+        if (continuation.isActive) continuation.resumeWithException(error)
+    }
+    addOnCanceledListener {
+        if (continuation.isActive) continuation.cancel()
+    }
 }
 
 private const val MAX_CHARS_PER_LINE = 500

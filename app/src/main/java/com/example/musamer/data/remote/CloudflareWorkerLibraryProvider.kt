@@ -3,9 +3,13 @@ package com.example.musamer.data.remote
 import android.content.Context
 import android.net.Uri
 import com.example.musamer.domain.model.BookWithProgress
+import com.example.musamer.domain.model.FreehandStroke
+import com.example.musamer.domain.model.PageComment
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
 import com.example.musamer.domain.repository.CloudLibraryProvider
+import com.example.musamer.domain.repository.SharedRoomAnnotationsRepository
+import com.example.musamer.domain.repository.SharedStrokeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,12 +39,18 @@ class CloudflareWorkerLibraryProvider(
     context: Context,
     workerUrl: String,
     private val accessToken: suspend () -> String?
-) : CloudLibraryProvider {
+) : CloudLibraryProvider, SharedRoomAnnotationsRepository {
     private val appContext = context.applicationContext
     private val baseUrl = workerUrl.trim().trimEnd('/')
     private val rooms = MutableStateFlow<List<ReadingRoom>>(emptyList())
     private val booksByRoom = ConcurrentHashMap<String, MutableStateFlow<List<ReadingBook>>>()
     private val allBooks = MutableStateFlow<List<BookWithProgress>>(emptyList())
+    private val commentsByPage = ConcurrentHashMap<PageKey, MutableStateFlow<List<PageComment>>>()
+    private val sharedStrokesByPage =
+        ConcurrentHashMap<PageKey, MutableStateFlow<List<FreehandStroke>>>()
+
+    override val sharedAnnotations: SharedRoomAnnotationsRepository
+        get() = this
 
     override fun observeRooms(): Flow<List<ReadingRoom>> = rooms.asStateFlow()
 
@@ -181,6 +191,132 @@ class CloudflareWorkerLibraryProvider(
 
     override fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>> = allBooks.asStateFlow()
 
+    override fun observeSharedPageComments(
+        bookId: String,
+        pageNumber: Int
+    ): Flow<List<PageComment>> =
+        commentsByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+            .asStateFlow()
+
+    override suspend fun refreshSharedPageComments(bookId: String, pageNumber: Int) {
+        val remoteBookId = bookId.remoteId()
+        val comments = requestArray(
+            "GET",
+            "/v1/books/$remoteBookId/comments?page=$pageNumber"
+        ).asArray().map(::toSharedComment)
+        commentsByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+            .value = comments
+    }
+
+    override suspend fun addSharedPageComment(
+        bookId: String,
+        pageNumber: Int,
+        anchorText: String?,
+        content: String
+    ) {
+        val comment = requestObject(
+            "POST",
+            "/v1/books/${bookId.remoteId()}/comments",
+            JSONObject()
+                .put("page_number", pageNumber)
+                .put("anchor_text", anchorText)
+                .put("content", content)
+        ).let(::toSharedComment)
+        commentsByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+            .update { current ->
+                (current.filterNot { it.id == comment.id } + comment).sortedBy(PageComment::createdAt)
+            }
+    }
+
+    override suspend fun editSharedPageComment(commentId: Long, content: String) {
+        requestObject(
+            "PATCH",
+            "/v1/comments/$commentId",
+            JSONObject().put("content", content)
+        )
+        commentsByPage.values.forEach { state ->
+            state.update { comments ->
+                comments.map {
+                    if (it.id == commentId) it.copy(
+                        content = content,
+                        updatedAt = System.currentTimeMillis()
+                    ) else it
+                }
+            }
+        }
+    }
+
+    override suspend fun deleteSharedPageComment(commentId: Long) {
+        requestObject("DELETE", "/v1/comments/$commentId")
+        commentsByPage.values.forEach { state ->
+            state.update { comments -> comments.filterNot { it.id == commentId } }
+        }
+    }
+
+    override fun observeSharedStrokes(
+        bookId: String,
+        pageNumber: Int
+    ): Flow<List<FreehandStroke>> =
+        sharedStrokesByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+            .asStateFlow()
+
+    override suspend fun refreshSharedStrokes(bookId: String, pageNumber: Int) {
+        val remoteBookId = bookId.remoteId()
+        val strokes = requestArray(
+            "GET",
+            "/v1/books/$remoteBookId/strokes?page=$pageNumber"
+        ).asArray().map(::toSharedStroke)
+        sharedStrokesByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+            .value = strokes
+    }
+
+    override suspend fun addSharedStroke(stroke: FreehandStroke, type: SharedStrokeType) {
+        val savedStroke = requestObject(
+            "POST",
+            "/v1/books/${stroke.bookId.remoteId()}/strokes",
+            JSONObject()
+                .put("id", stroke.id)
+                .put("page_number", stroke.pageNumber)
+                .put("points", stroke.points)
+                .put("stroke_color", stroke.strokeColor)
+                .put("stroke_width_ratio", stroke.strokeWidthRatio)
+                .put("stroke_type", type.apiValue)
+        ).let(::toSharedStroke)
+        sharedStrokesByPage
+            .getOrPut(PageKey(stroke.bookId, stroke.pageNumber)) { MutableStateFlow(emptyList()) }
+            .update { current ->
+                (current.filterNot { it.id == savedStroke.id } + savedStroke)
+                    .sortedBy(FreehandStroke::createdAt)
+            }
+    }
+
+    override suspend fun eraseSharedStrokes(bookId: String, strokeIds: List<String>) {
+        if (strokeIds.isEmpty()) return
+        requestObject(
+            "POST",
+            "/v1/books/${bookId.remoteId()}/strokes/erase",
+            JSONObject().put("ids", JSONArray(strokeIds))
+        )
+        sharedStrokesByPage.values.forEach { state ->
+            state.update { strokes -> strokes.filterNot { it.id in strokeIds } }
+        }
+    }
+
+    override suspend fun setSharedStrokeUndone(strokeId: String, undoneAt: Long?) {
+        requestObject(
+            "PATCH",
+            "/v1/strokes/$strokeId",
+            JSONObject().put("undone", undoneAt != null)
+        )
+        sharedStrokesByPage.values.forEach { state ->
+            state.update { strokes ->
+                strokes.map {
+                    if (it.id == strokeId) it.copy(undoneAt = undoneAt) else it
+                }
+            }
+        }
+    }
+
     private suspend fun fetchRooms(): List<ReadingRoom> =
         requestArray("GET", "/v1/rooms").asArray().map(::toRoom)
 
@@ -317,6 +453,42 @@ class CloudflareWorkerLibraryProvider(
             canRemove = json.optBoolean("can_remove", false)
         )
 
+    private fun toSharedComment(json: JSONObject): PageComment {
+        val bookId = json.getString("book_id")
+        val deletedAt = if (json.isNull("deleted_at")) {
+            null
+        } else {
+            parseTimestamp(json.getString("deleted_at"))
+        }
+        return PageComment(
+            id = json.getLong("id"),
+            documentUri = "${CombinedRoomRepository.SHARED_DOCUMENT_PREFIX}$bookId",
+            pageNumber = json.getInt("page_number"),
+            anchorText = if (json.isNull("anchor_text")) null else json.getString("anchor_text"),
+            content = json.getString("content"),
+            createdAt = parseTimestamp(json.getString("created_at")),
+            updatedAt = parseTimestamp(json.getString("updated_at")),
+            deletedAt = deletedAt,
+            isShared = true,
+            canEdit = json.optBoolean("can_edit", false)
+        )
+    }
+
+    private fun toSharedStroke(json: JSONObject): FreehandStroke =
+        FreehandStroke(
+            id = json.getString("id"),
+            bookId = "${CombinedRoomRepository.SHARED_ID_PREFIX}${json.getString("book_id")}",
+            pageNumber = json.getInt("page_number"),
+            points = json.getString("points"),
+            strokeColor = json.getInt("stroke_color"),
+            strokeWidthRatio = json.getDouble("stroke_width_ratio").toFloat(),
+            createdAt = parseTimestamp(json.getString("created_at")),
+            undoneAt = if (json.isNull("undone_at")) null
+            else parseTimestamp(json.getString("undone_at")),
+            isShared = true,
+            canEdit = json.optBoolean("can_edit", false)
+        )
+
     private fun ReadingBook.toProgress(): BookWithProgress =
         BookWithProgress(
             bookId = id,
@@ -338,6 +510,8 @@ class CloudflareWorkerLibraryProvider(
 
     private fun JSONArray.asArray(): List<JSONObject> =
         List(length()) { index -> getJSONObject(index) }
+
+    private data class PageKey(val bookId: String, val pageNumber: Int)
 
     private fun encodeHeader(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name())

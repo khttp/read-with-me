@@ -4,7 +4,7 @@ The Android app sends shared-room requests to this Worker. It validates the Supa
 
 ## Initial setup
 
-1. Run `database/sql/V1__create_profiles.sql` and then `database/sql/V2__create_shared_rooms_and_books.sql` in the Supabase SQL editor.
+1. Run `database/sql/V1__create_profiles.sql`, `database/sql/V2__create_shared_rooms_and_books.sql`, `database/sql/V3__create_shared_comments_and_highlights.sql`, and `database/sql/V4__support_shared_pen_strokes.sql` in the Supabase SQL editor.
 2. Create the private R2 bucket:
 
    ```sh
@@ -38,8 +38,8 @@ The Android app sends shared-room requests to this Worker. It validates the Supa
 - Uploads are limited to 95 MiB per PDF to stay below Cloudflare's 100 MB request-body limit on Free/Pro zones.
 - Guests and existing on-device rooms remain local. New rooms created while signed in are shared; a member joins with the room code.
 - PDFs are downloaded into the app cache before opening in PDFium. Deleting a shared room removes its cloud PDFs for all members; deleting a book is allowed to its uploader or the room owner.
-- Reading progress, comments, and annotations are still device-local and are not synchronized in this first cloud layer.
-- Updates made by other members appear after the room or library is reopened; this first layer does not use realtime subscriptions.
+- Shared-room comments and new pen/highlighter strokes sync through the Worker. Authors can edit/delete their own comments and strokes; reading progress stays device-local. Pen strokes already saved locally for shared PDFs remain on that device.
+- Shared comments and highlights refresh every 10 seconds while a shared PDF is open; this uses polling rather than realtime subscriptions.
 - Cloud room metadata and PDF operations are isolated behind `CloudLibraryProvider`; replacing the cloud backend does not require changing Compose screens or the local repository.
 
 ## Worker provider boundaries

@@ -22,4 +22,7 @@ interface RoomRepository {
 }
 
 /** Cloud implementation selected by the app's provider factory. */
-interface CloudLibraryProvider : RoomRepository
+interface CloudLibraryProvider : RoomRepository {
+    val sharedAnnotations: SharedRoomAnnotationsRepository?
+        get() = null
+}

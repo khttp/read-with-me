@@ -6,6 +6,13 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 
 ### Done
 
+#### Shared-room annotations
+- Added shared page comments and freehand pen/highlighter strokes for shared-room PDFs through authenticated Worker endpoints.
+- Restricted shared annotation reads to room members and edit/delete actions to the annotation author.
+- Kept reading progress local; existing device-local pen strokes on shared PDFs remain on that device.
+- Added `database/sql/V3__create_shared_comments_and_highlights.sql` for the shared annotation tables.
+- Added `database/sql/V4__support_shared_pen_strokes.sql` to support shared pen stroke types.
+
 #### PDF reader & performance
 - Implemented focal-point pinch zoom (anchors the exact point between two fingers both horizontally and vertically, including single-page centered PDFs) with smooth float scaling during pinches.
 - Centered toolbar zoom (`+` / `-`) around the viewport center instead of drifting to the top-left.

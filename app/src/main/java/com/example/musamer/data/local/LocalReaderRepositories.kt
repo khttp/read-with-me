@@ -74,11 +74,20 @@ class LocalCommentRepository(
         )
     }
 
-    override suspend fun editPageComment(commentId: Long, content: String, updatedAt: Long) {
+    override suspend fun editPageComment(
+        commentId: Long,
+        content: String,
+        updatedAt: Long,
+        isShared: Boolean
+    ) {
         readerDao.editPageComment(commentId, content, updatedAt)
     }
 
-    override suspend fun softDeletePageComment(commentId: Long, deletedAt: Long) {
+    override suspend fun softDeletePageComment(
+        commentId: Long,
+        deletedAt: Long,
+        isShared: Boolean
+    ) {
         readerDao.softDeletePageComment(commentId, deletedAt)
     }
 }

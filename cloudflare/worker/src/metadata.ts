@@ -35,6 +35,31 @@ export interface LibraryBookListing extends RoomBookListing {
   room_name: string;
 }
 
+export interface SharedPageComment {
+  id: number;
+  book_id: string;
+  page_number: number;
+  anchor_text: string | null;
+  content: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface SharedStroke {
+  id: string;
+  book_id: string;
+  page_number: number;
+  points: string;
+  stroke_color: number;
+  stroke_width_ratio: number;
+  stroke_type: "pen" | "highlighter";
+  created_by: string;
+  created_at: string;
+  undone_at: string | null;
+}
+
 export interface CloudMetadataProvider {
   listRooms(userId: string): Promise<RoomListing[]>;
   createRoom(name: string, userId: string, code: string): Promise<RoomListing>;
@@ -59,6 +84,36 @@ export interface CloudMetadataProvider {
   getRoomBooksForDeletion(roomId: string): Promise<StoredRoomBook[]>;
   deleteRoomBookRecords(roomId: string): Promise<void>;
   deleteRoomRecord(roomId: string): Promise<void>;
+  getBookRoomId(bookId: string): Promise<string | null>;
+  listSharedPageComments(bookId: string, pageNumber: number): Promise<SharedPageComment[]>;
+  createSharedPageComment(input: {
+    bookId: string;
+    pageNumber: number;
+    anchorText: string | null;
+    content: string;
+    userId: string;
+  }): Promise<SharedPageComment | null>;
+  getSharedPageComment(commentId: number): Promise<SharedPageComment | null>;
+  updateSharedPageComment(commentId: number, userId: string, content: string): Promise<boolean>;
+  deleteSharedPageComment(commentId: number, userId: string): Promise<boolean>;
+  listSharedStrokes(bookId: string, pageNumber: number): Promise<SharedStroke[]>;
+  createSharedStroke(input: {
+    id: string;
+    bookId: string;
+    pageNumber: number;
+    points: string;
+    strokeColor: number;
+    strokeWidthRatio: number;
+    strokeType: "pen" | "highlighter";
+    userId: string;
+  }): Promise<SharedStroke | null>;
+  getSharedStroke(strokeId: string): Promise<SharedStroke | null>;
+  updateSharedStrokeUndo(
+    strokeId: string,
+    userId: string,
+    undoneAt: string | null,
+  ): Promise<boolean>;
+  deleteSharedStrokes(bookId: string, strokeIds: string[], userId: string): Promise<void>;
 }
 
 interface SupabaseMetadataEnv {
@@ -265,6 +320,158 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
 
   async deleteRoomRecord(roomId: string): Promise<void> {
     await this.request(`reading_rooms?id=eq.${roomId}`, { method: "DELETE" });
+  }
+
+  async getBookRoomId(bookId: string): Promise<string | null> {
+    const books = await this.request<{ room_id: string }[]>(
+      `room_books?id=eq.${bookId}&select=room_id&limit=1`,
+    );
+    return books[0]?.room_id ?? null;
+  }
+
+  listSharedPageComments(
+    bookId: string,
+    pageNumber: number,
+  ): Promise<SharedPageComment[]> {
+    return this.request(
+      `shared_page_comments?book_id=eq.${bookId}&page_number=eq.${pageNumber}` +
+        "&deleted_at=is.null&select=id,book_id,page_number,anchor_text,content,created_by,created_at,updated_at,deleted_at&order=created_at.asc",
+    );
+  }
+
+  async createSharedPageComment(input: {
+    bookId: string;
+    pageNumber: number;
+    anchorText: string | null;
+    content: string;
+    userId: string;
+  }): Promise<SharedPageComment | null> {
+    const rows = await this.request<SharedPageComment[]>(
+      "shared_page_comments",
+      {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          book_id: input.bookId,
+          page_number: input.pageNumber,
+          anchor_text: input.anchorText,
+          content: input.content,
+          created_by: input.userId,
+        }),
+      },
+    );
+    return rows[0] ?? null;
+  }
+
+  async getSharedPageComment(commentId: number): Promise<SharedPageComment | null> {
+    const rows = await this.request<SharedPageComment[]>(
+      `shared_page_comments?id=eq.${commentId}&select=id,book_id,page_number,anchor_text,content,created_by,created_at,updated_at,deleted_at&limit=1`,
+    );
+    return rows[0] ?? null;
+  }
+
+  async updateSharedPageComment(
+    commentId: number,
+    userId: string,
+    content: string,
+  ): Promise<boolean> {
+    const rows = await this.request<{ id: number }[]>(
+      `shared_page_comments?id=eq.${commentId}&created_by=eq.${userId}&deleted_at=is.null&select=id`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ content, updated_at: new Date().toISOString() }),
+      },
+    );
+    return rows.length > 0;
+  }
+
+  async deleteSharedPageComment(commentId: number, userId: string): Promise<boolean> {
+    const rows = await this.request<{ id: number }[]>(
+      `shared_page_comments?id=eq.${commentId}&created_by=eq.${userId}&deleted_at=is.null&select=id`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          deleted_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }),
+      },
+    );
+    return rows.length > 0;
+  }
+
+  listSharedStrokes(bookId: string, pageNumber: number): Promise<SharedStroke[]> {
+    return this.request(
+      `shared_highlights?book_id=eq.${bookId}&page_number=eq.${pageNumber}` +
+        "&select=id,book_id,page_number,points,stroke_color,stroke_width_ratio,stroke_type,created_by,created_at,undone_at&order=created_at.asc",
+    );
+  }
+
+  async createSharedStroke(input: {
+    id: string;
+    bookId: string;
+    pageNumber: number;
+    points: string;
+    strokeColor: number;
+    strokeWidthRatio: number;
+    strokeType: "pen" | "highlighter";
+    userId: string;
+  }): Promise<SharedStroke | null> {
+    const rows = await this.request<SharedStroke[]>(
+      "shared_highlights",
+      {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          id: input.id,
+          book_id: input.bookId,
+          page_number: input.pageNumber,
+          points: input.points,
+          stroke_color: input.strokeColor,
+          stroke_width_ratio: input.strokeWidthRatio,
+          stroke_type: input.strokeType,
+          created_by: input.userId,
+        }),
+      },
+    );
+    return rows[0] ?? null;
+  }
+
+  async getSharedStroke(strokeId: string): Promise<SharedStroke | null> {
+    const rows = await this.request<SharedStroke[]>(
+      `shared_highlights?id=eq.${strokeId}&select=id,book_id,page_number,points,stroke_color,stroke_width_ratio,stroke_type,created_by,created_at,undone_at&limit=1`,
+    );
+    return rows[0] ?? null;
+  }
+
+  async updateSharedStrokeUndo(
+    strokeId: string,
+    userId: string,
+    undoneAt: string | null,
+  ): Promise<boolean> {
+    const rows = await this.request<{ id: string }[]>(
+      `shared_highlights?id=eq.${strokeId}&created_by=eq.${userId}&select=id`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ undone_at: undoneAt }),
+      },
+    );
+    return rows.length > 0;
+  }
+
+  async deleteSharedStrokes(
+    bookId: string,
+    strokeIds: string[],
+    userId: string,
+  ): Promise<void> {
+    if (strokeIds.length === 0) return;
+    const ids = strokeIds.join(",");
+    await this.request(
+      `shared_highlights?book_id=eq.${bookId}&created_by=eq.${userId}&id=in.(${ids})`,
+      { method: "DELETE" },
+    );
   }
 
   private async request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {

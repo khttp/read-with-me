@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.example.musamer.R
 import com.example.musamer.domain.repository.AnnotationRepository
 import com.example.musamer.domain.repository.CommentRepository
+import com.example.musamer.domain.repository.SharedRoomAnnotationsRepository
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -78,8 +79,11 @@ private data class ZoomAnchor(
 internal fun PdfDocument(
     annotationRepository: AnnotationRepository,
     commentRepository: CommentRepository,
+    sharedAnnotationRepository: SharedRoomAnnotationsRepository?,
+    sharedBookId: String?,
     bookId: String,
     uri: Uri,
+    commentDocumentUri: String,
     requestedPage: Int,
     pageRequestId: Int,
     zoom: Int,
@@ -518,8 +522,11 @@ internal fun PdfDocument(
                         PdfPage(
                             annotationRepository = annotationRepository,
                             commentRepository = commentRepository,
+                            sharedAnnotationRepository = sharedAnnotationRepository,
+                            sharedBookId = sharedBookId,
                             bookId = bookId,
                             uri = uri,
+                            commentDocumentUri = commentDocumentUri,
                             pageNumber = index,
                             targetWidth = targetWidthPx,
                             zoom = effectiveZoom,

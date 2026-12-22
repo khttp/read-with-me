@@ -83,6 +83,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.pdfiumandroid)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
