@@ -1,6 +1,6 @@
 # Changelog
 
-This file tracks completed milestones, recent work, and upcoming tasks for Collaborative Reading.
+This file tracks completed milestones, recent work, and upcoming tasks for Musamer.
 
 ## Unreleased
 
@@ -61,7 +61,7 @@ This file tracks completed milestones, recent work, and upcoming tasks for Colla
 
 #### Quality & distribution
 - Add unit and instrumented tests (Room migrations, zoom math, cache behavior, sync & RLS rules).
-- Rebuild `dist/CollaborativeReading-v01.apk` from latest changes and add a GitHub Actions release workflow if publishing APKs.
+- Rebuild `dist/Musamer-v01.apk` from latest changes and add a GitHub Actions release workflow if publishing APKs.
 
 ---
 

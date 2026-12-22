@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">مُسامر — Musamer</string>
+    <string name="app_name">Musamer</string>
     <!-- Localize this in-app brand label when adding translated resources. -->
     <string name="app_brand_name">Musamer</string>
 </resources>

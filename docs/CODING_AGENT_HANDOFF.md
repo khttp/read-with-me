@@ -4,7 +4,7 @@ Updated: 2026-12-19
 
 ## Current user goal
 
-Continue developing the Collaborative Reading Android app with the user as a learning partner. Recent completed work covered a large Material 3 UI pass, reader performance and refactor work, short room codes, and documentation updates. The immediate state to know about: everything below is built and compiling, but **uncommitted**.
+Continue developing the Musamer Android app with the user as a learning partner. Recent completed work covered a large Material 3 UI pass, reader performance and refactor work, short room codes, and documentation updates. The immediate state to know about: everything below is built and compiling, but **uncommitted**.
 
 ## Repository state
 
@@ -18,12 +18,12 @@ Continue developing the Collaborative Reading Android app with the user as a lea
 ## Build status
 
 - `rtk ./gradlew :app:assembleDebug` completed successfully (BUILD SUCCESSFUL, all tasks up to date), so the current working tree compiles, including the refactored reader modules, Room schema version 9, and the Supabase auth imports.
-- `scripts/build-debug-apk.sh` refreshed `dist/CollaborativeReading-v01.apk` from the current sources. `dist/` is gitignored; the dist copy exists only on this machine until a release is published.
+- `scripts/build-debug-apk.sh` refreshed `dist/Musamer-v01.apk` from the current sources. `dist/` is gitignored; the dist copy exists only on this machine until a release is published.
 
 ## Implemented since the last commit
 
 ### Reader refactor
-- The ~1,580-line `PdfReaderScreen.kt` was split into focused internal modules under `app/src/main/java/com/example/CollaporativeReading/ui/reader/`: `PdfReaderScreen.kt` (screen coordinator, 392 lines), `PdfDocumentView.kt` (rendering, zoom, gestures, overlays), `PdfReaderToolbars.kt` (reading/drawing bars and swatches), `PageCommentsSheet.kt` (comments sheet and delete dialog), and `PdfDocumentSession.kt` (shared renderer session and caches). `PdfDocument` itself now lives in `PdfDocumentView.kt`.
+- The ~1,580-line `PdfReaderScreen.kt` was split into focused internal modules under `app/src/main/java/com/example/musamer/ui/reader/`: `PdfReaderScreen.kt` (screen coordinator, 392 lines), `PdfDocumentView.kt` (rendering, zoom, gestures, overlays), `PdfReaderToolbars.kt` (reading/drawing bars and swatches), `PageCommentsSheet.kt` (comments sheet and delete dialog), and `PdfDocumentSession.kt` (shared renderer session and caches). `PdfDocument` itself now lives in `PdfDocumentView.kt`.
 - Direct `ReaderDao` usage still exists inside the reader modules; moving it behind repository interfaces is on the todo list below.
 
 ### Reader performance

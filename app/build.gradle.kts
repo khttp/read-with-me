@@ -18,13 +18,13 @@ fun String.asBuildConfigLiteral(): String =
     "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 android {
-    namespace = "com.example.CollaporativeReading"
+    namespace = "com.example.musamer"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.CollaporativeReading"
+        applicationId = "com.example.musamer"
         minSdk = 24
         targetSdk = 37
         versionCode = 1

@@ -1,0 +1,353 @@
+package com.example.musamer.data.remote
+
+import android.content.Context
+import android.net.Uri
+import com.example.musamer.domain.model.BookWithProgress
+import com.example.musamer.domain.model.ReadingBook
+import com.example.musamer.domain.model.ReadingRoom
+import com.example.musamer.domain.repository.CloudLibraryProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.OffsetDateTime
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+internal fun parseCloudTimestamp(value: String): Long =
+    OffsetDateTime.parse(value).toInstant().toEpochMilli()
+
+/**
+ * Android adapter for the Supabase-authenticated Cloudflare Worker API.
+ * UI/domain code depends only on [CloudLibraryProvider], not on the Worker protocol.
+ */
+class CloudflareWorkerLibraryProvider(
+    context: Context,
+    workerUrl: String,
+    private val accessToken: suspend () -> String?
+) : CloudLibraryProvider {
+    private val appContext = context.applicationContext
+    private val baseUrl = workerUrl.trim().trimEnd('/')
+    private val rooms = MutableStateFlow<List<ReadingRoom>>(emptyList())
+    private val booksByRoom = ConcurrentHashMap<String, MutableStateFlow<List<ReadingBook>>>()
+    private val allBooks = MutableStateFlow<List<BookWithProgress>>(emptyList())
+
+    override fun observeRooms(): Flow<List<ReadingRoom>> = rooms.asStateFlow()
+
+    override suspend fun refresh() {
+        val currentRooms = fetchRooms()
+        rooms.value = currentRooms
+        val currentRoomIds = currentRooms.mapTo(mutableSetOf(), ReadingRoom::id)
+        booksByRoom.keys.toList().filterNot(currentRoomIds::contains).forEach(booksByRoom::remove)
+        currentRooms.forEach { room ->
+            booksByRoom.getOrPut(room.id) { MutableStateFlow(emptyList()) }.value =
+                fetchRoomBooks(room.id)
+        }
+        allBooks.value = fetchAllBooks()
+    }
+
+    override suspend fun createRoom(name: String): ReadingRoom {
+        val room = toRoom(requestObject("POST", "/v1/rooms", JSONObject().put("name", name.trim())))
+        rooms.update { current -> listOf(room) + current.filterNot { it.id == room.id } }
+        return room
+    }
+
+    override suspend fun joinRoomByCode(code: String): ReadingRoom {
+        val room = toRoom(
+            requestObject(
+                "POST",
+                "/v1/rooms/join",
+                JSONObject().put("code", code.trim().uppercase())
+            )
+        )
+        rooms.update { current -> listOf(room) + current.filterNot { it.id == room.id } }
+        return room
+    }
+
+    override suspend fun renameRoom(roomId: String, newName: String) {
+        val updated = toRoom(
+            requestObject(
+                "PATCH",
+                "/v1/rooms/${roomId.remoteId()}",
+                JSONObject().put("name", newName.trim())
+            )
+        )
+        rooms.update { current -> current.map { if (it.id == roomId) updated else it } }
+    }
+
+    override suspend fun deleteRoom(roomId: String) {
+        val result = requestObject("DELETE", "/v1/rooms/${roomId.remoteId()}")
+        val deletedBookIds = result.optJSONArray("book_ids")
+            ?.let { array -> List(array.length()) { index -> array.getString(index) } }
+            .orEmpty()
+        val sharedBookIds = deletedBookIds.map { "${CombinedRoomRepository.SHARED_ID_PREFIX}$it" }
+        sharedBookIds.forEach(::deleteCachedPdf)
+        rooms.update { current -> current.filterNot { it.id == roomId } }
+        booksByRoom.remove(roomId)
+        allBooks.update { current ->
+            current.filterNot { it.bookId in sharedBookIds }
+        }
+    }
+
+    override fun observeBooks(roomId: String): Flow<List<ReadingBook>> =
+        booksByRoom.getOrPut(roomId) { MutableStateFlow(emptyList()) }.asStateFlow()
+
+    override suspend fun addBook(
+        roomId: String,
+        title: String,
+        documentUri: String
+    ): ReadingBook = withContext(Dispatchers.IO) {
+        val token = accessToken() ?: error("Your sign-in session expired. Sign in again.")
+        val stagedPdf = stagePdf(documentUri)
+        val connection = openConnection(
+            path = "/v1/rooms/${roomId.remoteId()}/books",
+            method = "POST",
+            token = token
+        )
+        try {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/pdf")
+            connection.setRequestProperty("X-Book-Title", encodeHeader(title.trim()))
+            connection.setFixedLengthStreamingMode(stagedPdf.length())
+            connection.outputStream.use { output ->
+                stagedPdf.inputStream().use { input -> input.copyTo(output) }
+            }
+            val book = toBook(readJsonResponse(connection), roomId)
+            booksByRoom.getOrPut(roomId) { MutableStateFlow(emptyList()) }
+                .update { current -> listOf(book) + current.filterNot { it.id == book.id } }
+            allBooks.update { current ->
+                listOf(book.toProgress()) + current.filterNot { it.bookId == book.id }
+            }
+            book
+        } finally {
+            connection.disconnect()
+            stagedPdf.delete()
+        }
+    }
+
+    override suspend fun removeBook(bookId: String) {
+        requestObject("DELETE", "/v1/books/${bookId.remoteId()}")
+        deleteCachedPdf(bookId)
+        booksByRoom.values.forEach { state ->
+            state.update { current -> current.filterNot { it.id == bookId } }
+        }
+        allBooks.update { current -> current.filterNot { it.bookId == bookId } }
+    }
+
+    override suspend fun resolveDocumentUri(documentUri: String): String {
+        val bookId = documentUri.removePrefix(CombinedRoomRepository.SHARED_DOCUMENT_PREFIX)
+            .remoteId()
+        val targetDirectory = File(appContext.cacheDir, "shared-pdfs").apply { mkdirs() }
+        val targetFile = File(targetDirectory, "$bookId.pdf")
+        if (targetFile.isFile && targetFile.length() > 0) return Uri.fromFile(targetFile).toString()
+
+        val token = accessToken() ?: error("Your sign-in session expired. Sign in again.")
+        withContext(Dispatchers.IO) {
+            val tempFile = File(targetDirectory, "$bookId-${UUID.randomUUID()}.tmp")
+            try {
+                val connection = openConnection("/v1/books/$bookId/file", "GET", token)
+                try {
+                    checkResponse(connection)
+                    val expectedLength = connection.contentLengthLong
+                    connection.inputStream.use { input ->
+                        tempFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (expectedLength > 0 && tempFile.length() != expectedLength) {
+                        throw IOException("The downloaded PDF is incomplete.")
+                    }
+                    if (!tempFile.renameTo(targetFile)) {
+                        throw IOException("The downloaded PDF could not be cached.")
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (error: Exception) {
+                tempFile.delete()
+                throw error
+            }
+        }
+        return Uri.fromFile(targetFile).toString()
+    }
+
+    override fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>> = allBooks.asStateFlow()
+
+    private suspend fun fetchRooms(): List<ReadingRoom> =
+        requestArray("GET", "/v1/rooms").asArray().map(::toRoom)
+
+    private suspend fun fetchRoomBooks(roomId: String): List<ReadingBook> =
+        requestArray("GET", "/v1/rooms/${roomId.remoteId()}")
+            .asArray()
+            .map { toBook(it, roomId) }
+
+    private suspend fun fetchAllBooks(): List<BookWithProgress> =
+        requestArray("GET", "/v1/books").asArray().map { book ->
+            BookWithProgress(
+                bookId = "${CombinedRoomRepository.SHARED_ID_PREFIX}${book.getString("id")}",
+                bookTitle = book.getString("title"),
+                documentUri = book.getString("document_uri"),
+                roomName = book.getString("room_name"),
+                currentPage = null,
+                pageCount = null,
+                addedAt = parseTimestamp(book.getString("created_at"))
+            )
+        }
+
+    private suspend fun requestObject(
+        method: String,
+        path: String,
+        body: JSONObject? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        parseJsonResponse(method, path, body) as? JSONObject
+            ?: throw IOException("Cloud server returned an invalid response.")
+    }
+
+    private suspend fun requestArray(
+        method: String,
+        path: String,
+        body: JSONObject? = null
+    ): JSONArray = withContext(Dispatchers.IO) {
+        parseJsonResponse(method, path, body) as? JSONArray
+            ?: throw IOException("Cloud server returned an invalid response.")
+    }
+
+    private suspend fun parseJsonResponse(
+        method: String,
+        path: String,
+        body: JSONObject?
+    ): Any {
+        val token = accessToken() ?: error("Your sign-in session expired. Sign in again.")
+        val connection = openConnection(path, method, token)
+        try {
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
+            }
+            val text = readTextResponse(connection)
+            return if (text.isBlank()) JSONObject() else JSONTokener(text).nextValue()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openConnection(path: String, method: String, token: String): HttpURLConnection =
+        (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("Authorization", "Bearer $token")
+        }
+
+    private fun readJsonResponse(connection: HttpURLConnection): JSONObject =
+        JSONObject(readTextResponse(connection))
+
+    private fun readTextResponse(connection: HttpURLConnection): String {
+        try {
+            checkResponse(connection)
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun checkResponse(connection: HttpURLConnection) {
+        val status = connection.responseCode
+        if (status in 200..299) return
+        val message = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        val errorMessage = runCatching { JSONObject(message.orEmpty()).optString("error") }
+            .getOrNull()
+            ?.takeIf(String::isNotBlank)
+        throw IOException(errorMessage ?: "Cloud request failed (HTTP $status).")
+    }
+
+    private fun stagePdf(documentUri: String): File {
+        val resolver = appContext.contentResolver
+        val source = Uri.parse(documentUri)
+        val staging = File(appContext.cacheDir, "upload-${UUID.randomUUID()}.pdf")
+        try {
+            resolver.openInputStream(source)?.use { input ->
+                staging.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IOException("The selected PDF could not be opened.")
+            if (staging.length() <= 0) throw IOException("The selected PDF is empty.")
+            if (staging.length() > MAX_UPLOAD_BYTES) {
+                throw IOException("PDFs must be smaller than 95 MiB on the current Cloudflare upload limit.")
+            }
+            return staging
+        } catch (error: Exception) {
+            staging.delete()
+            throw error
+        }
+    }
+
+    private fun deleteCachedPdf(bookId: String) {
+        val remoteId = bookId.remoteId()
+        File(appContext.cacheDir, "shared-pdfs/$remoteId.pdf").delete()
+    }
+
+    private fun toRoom(json: JSONObject): ReadingRoom {
+        val id = json.getString("id")
+        return ReadingRoom(
+            id = "${CombinedRoomRepository.SHARED_ID_PREFIX}$id",
+            code = json.getString("room_code"),
+            name = json.getString("name"),
+            createdAt = parseTimestamp(json.optString("created_at")),
+            isShared = true,
+            canManage = json.optBoolean("is_owner", false)
+        )
+    }
+
+    private fun toBook(json: JSONObject, roomId: String): ReadingBook =
+        ReadingBook(
+            id = "${CombinedRoomRepository.SHARED_ID_PREFIX}${json.getString("id")}",
+            roomId = roomId,
+            title = json.getString("title"),
+            documentUri = json.getString("document_uri"),
+            addedAt = parseTimestamp(json.optString("created_at")),
+            isShared = true,
+            canRemove = json.optBoolean("can_remove", false)
+        )
+
+    private fun ReadingBook.toProgress(): BookWithProgress =
+        BookWithProgress(
+            bookId = id,
+            bookTitle = title,
+            documentUri = documentUri,
+            roomName = rooms.value.firstOrNull { it.id == roomId }?.name.orEmpty(),
+            currentPage = null,
+            pageCount = null,
+            addedAt = addedAt
+        )
+
+    private fun parseTimestamp(value: String): Long =
+        parseCloudTimestamp(value)
+
+    private fun String.remoteId(): String =
+        removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)
+            .takeIf { it.isNotBlank() && it.matches(UUID_PATTERN) }
+            ?: error("Invalid shared resource identifier.")
+
+    private fun JSONArray.asArray(): List<JSONObject> =
+        List(length()) { index -> getJSONObject(index) }
+
+    private fun encodeHeader(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    companion object {
+        private const val CONNECT_TIMEOUT_MS = 30_000
+        private const val READ_TIMEOUT_MS = 300_000
+        private const val MAX_UPLOAD_BYTES = 95L * 1024L * 1024L
+        private val UUID_PATTERN = Regex(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
+        )
+    }
+}

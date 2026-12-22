@@ -1,6 +1,6 @@
-# Collaborative Reading
+# Musamer
 
-A local-first Android prototype for reading PDFs in room-based libraries. The project is being built as a learning path through Kotlin, Jetpack Compose, Android storage, Room/SQLite, PDF rendering, and—later—backend synchronization.
+A local-first Android app for reading PDFs in room-based libraries. The project is being built as a learning path through Kotlin, Jetpack Compose, Android storage, Room/SQLite, PDF rendering, and—later—backend synchronization.
 
 > **Current status:** rooms, books, reading progress, comments, and annotations are stored on the device. Supabase email authentication and user profiles are implemented as an optional first backend step. Rooms are still device-local; shared rooms, cloud PDF storage, and synchronization are not implemented. The room sync button is currently a visual placeholder.
 
@@ -56,16 +56,16 @@ From the project root:
 The generated APK is:
 
 ```text
-dist/CollaborativeReading-v01.apk
+dist/Musamer-v01.apk
 ```
 
-[Open the local v01 APK](dist/CollaborativeReading-v01.apk).
+[Open the local v01 APK](dist/Musamer-v01.apk).
 
-[Download Collaborative Reading v01 from GitHub](https://github.com/khttp/read-with-me/releases/download/v01/CollaborativeReading-v01.apk).
+[Download Musamer v01 from GitHub](https://github.com/khttp/read-with-me/releases/download/v01/Musamer-v01.apk).
 
 This is a debug-signed APK for development and sideloading. It is not a Play Store release package. Its current size is around 59 MB because the app bundles text recognition support.
 
-The GitHub download link will work after the `v01` release and its APK asset are published. Until then, the local file to transfer directly to a phone is `dist/CollaborativeReading-v01.apk`.
+The GitHub download link will work after the `v01` release and its APK asset are published. Until then, the local file to transfer directly to a phone is `dist/Musamer-v01.apk`.
 
 ### Install over USB with ADB
 
@@ -86,7 +86,7 @@ The script builds the debug APK and installs it with `adb install -r`.
 
 ### Install on another phone without ADB
 
-Copy `dist/CollaborativeReading-v01.apk` to the phone using USB file transfer, Nearby Share, cloud storage, or another file-sharing method. Open the APK on the phone and allow that file manager or browser to install unknown apps when Android prompts. Then install **Collaborative Reading**.
+Copy `dist/Musamer-v01.apk` to the phone using USB file transfer, Nearby Share, cloud storage, or another file-sharing method. Open the APK on the phone and allow that file manager or browser to install unknown apps when Android prompts. Then install **Musamer**.
 
 The APK supports Android 7.0 (API 24) and newer. Android's package installer may reject an update if the existing app was signed with a different key. In that case, uninstall the old copy first; uninstalling removes that installation's local app data.
 
@@ -109,7 +109,7 @@ flowchart LR
     Reader --> DB
 ```
 
-Start with [`MainActivity.kt`](app/src/main/java/com/example/CollaporativeReading/MainActivity.kt), then trace [`HomeScreen.kt`](app/src/main/java/com/example/CollaporativeReading/ui/rooms/HomeScreen.kt), [`RoomRepository.kt`](app/src/main/java/com/example/CollaporativeReading/domain/repository/RoomRepository.kt), [`LocalRoomRepository.kt`](app/src/main/java/com/example/CollaporativeReading/data/local/LocalRoomRepository.kt), and [`ReaderDao.kt`](app/src/main/java/com/example/CollaporativeReading/data/local/ReaderDao.kt). The reader and its rendering helpers live under `ui/reader/`.
+Start with [`MainActivity.kt`](app/src/main/java/com/example/musamer/MainActivity.kt), then trace [`HomeScreen.kt`](app/src/main/java/com/example/musamer/ui/rooms/HomeScreen.kt), [`RoomRepository.kt`](app/src/main/java/com/example/musamer/domain/repository/RoomRepository.kt), [`LocalRoomRepository.kt`](app/src/main/java/com/example/musamer/data/local/LocalRoomRepository.kt), and [`ReaderDao.kt`](app/src/main/java/com/example/musamer/data/local/ReaderDao.kt). The reader and its rendering helpers live under `ui/reader/`.
 
 Supabase currently stores accounts and profiles only. Room remains the source of truth for this installation's books, rooms, comments, annotations, and progress. Shared rooms still need room membership and invitations, secure backend authorization, PDF object storage, and offline synchronization. See [`requirement.md`](requirement.md) for the target behavior and [`CHANGELOG.md`](CHANGELOG.md) for the implementation history so far.
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-APK_PATH="$PROJECT_ROOT/dist/CollaborativeReading-v01.apk"
+APK_PATH="$PROJECT_ROOT/dist/Musamer-v01.apk"
 
 if ! command -v adb >/dev/null 2>&1; then
     echo "adb was not found. Install Android SDK Platform-Tools and add adb to PATH." >&2

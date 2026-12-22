@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Collaporative Reading"
+rootProject.name = "Musamer"
 include(":app")
