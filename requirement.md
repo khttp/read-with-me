@@ -1,6 +1,6 @@
 # Collaborative PDF Reading App — Software Requirements Specification
 
-**Version:** 1.1  
+**Version:** 1.2  
 **Status:** MVP Specification  
 **Platform:** Android  
 **Primary Language:** Kotlin
@@ -13,11 +13,17 @@ A native Android application that allows users to create private reading rooms, 
 
 Room members can:
 - Read the same PDF books.
+- Read the shared highlights and comments.
+- Keep their own reading progress.
+- Download books and continue reading offline.
+
+Room owners (the creator, or a member the creator promotes to owner) can:
+- Upload and remove PDF books.
 - Create shared highlights.
 - Add comments to highlighted text or entire pages.
 - Create shared book-level and page-level notes.
-- Keep their own reading progress.
-- Download books and continue reading offline.
+
+Members are read-only until the creator makes them an owner.
 
 The application focuses on collaborative reading, not messaging or social networking.
 
@@ -163,7 +169,9 @@ Each room has:
 
 The room owner creates the room and manages invitations and room membership.
 
-Members can access the room's books and shared content.
+Members can read the room's books and shared content. They cannot change shared content.
+
+An owner is the room creator, or a member the creator promotes. Only the creator changes roles. The creator always stays an owner.
 
 Users must be authenticated and must be members of the relevant room to access its shared content.
 
@@ -183,7 +191,7 @@ Authentication is provided by Supabase Auth.
 ### FR-02: Rooms
 
 - A user can create multiple rooms.
-- A room has one owner.
+- A room has at least one owner: the creator. Promoted members also have the owner role.
 - A room can have multiple members.
 - A user can belong to multiple rooms.
 - Room owners can manage invitations.
@@ -203,7 +211,7 @@ Store a hash of the invitation code, not the raw code.
 ### FR-04: Books
 
 - A room can contain multiple PDF books.
-- A user can upload a PDF to a room.
+- A room owner can upload a PDF to a room.
 - The book metadata is stored in PostgreSQL.
 - The original PDF is stored in a private R2 bucket.
 - The original PDF must not be modified by annotations.
@@ -240,7 +248,7 @@ Android PdfRenderer may be considered for rendering, but it may not provide all 
 
 ### FR-06: Highlights
 
-- A user can select text and create a highlight.
+- A room owner can select text and create a highlight.
 - Highlights are shared with all room members.
 - Highlights are associated with a book and page.
 - Highlights are displayed as overlays.
@@ -269,9 +277,9 @@ The default visibility is `SHARED`.
 #### Shared comment behavior
 
 - All room members can read shared comments.
-- The comment creator can edit their own comment.
+- A room owner can edit any shared comment.
 - An edit is synchronized and becomes visible to all room members.
-- The comment creator can delete their own comment.
+- A room owner can delete any shared comment.
 - A deletion is synchronized and the comment disappears for all room members.
 - Offline members receive the updated or deleted state when they synchronize.
 
@@ -288,20 +296,20 @@ Changing a comment from shared to private or private to shared, if exposed in a 
 
 #### Comment ownership
 
-Only the creator can edit or delete their comment in the MVP.
+Members cannot create comments in this version, so room owners write and manage all shared comments. If members get permission to write later, only the author should edit or delete their own comment.
 
 A comment is not physically deleted immediately. Use a soft-delete timestamp so offline devices can receive the deletion.
 
 ### FR-08: Notes
 
-Users can create shared notes at two levels:
+Room owners can create shared notes at two levels:
 
 - Book-level note: `page_number` is null.
 - Page-level note: `page_number` contains the target page.
 
 Notes are visible to room members.
 
-The creator can edit or delete their own notes.
+Only room owners can edit or delete shared notes.
 
 Edits and deletions must synchronize with other room members.
 
@@ -561,7 +569,7 @@ Policies must enforce:
 - Users can only access rooms they belong to.
 - Room members can read shared room content.
 - Users can create content only as themselves.
-- Users can modify or delete their own highlights, comments, and notes.
+- Room owners can create, modify, or delete shared highlights, comments, and notes. Members can only read them.
 - Private comments are visible only to their creator.
 - Shared comments are visible to room members.
 - Reading progress is visible to its owner and, when opted in, authorized room members.
@@ -821,14 +829,15 @@ The MVP is considered ready when:
 - A user can create multiple rooms.
 - A user can invite others.
 - A room can contain multiple PDF books.
-- Members can upload and download PDFs securely.
+- Room owners can upload PDFs and members can download them securely.
+- A member cannot create a highlight, a comment, or a note until the creator makes them an owner.
 - Users can read downloaded PDFs offline.
-- Users can create shared highlights.
-- Users can comment on highlighted text.
-- Users can comment on entire pages without selecting text.
+- Room owners can create shared highlights.
+- Room owners can comment on highlighted text.
+- Room owners can comment on entire pages without selecting text.
 - Shared comment edits and deletions propagate to other members.
 - Private comments remain visible only to their creators.
-- Users can create and manage shared notes.
+- Room owners can create and manage shared notes.
 - Reading progress is independent per user.
 - Progress sharing is opt-in.
 - Offline changes synchronize reliably.

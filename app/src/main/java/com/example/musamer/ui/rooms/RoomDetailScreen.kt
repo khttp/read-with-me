@@ -165,7 +165,7 @@ internal fun RoomDetailScreen(
             )
         },
         floatingActionButton = {
-            if (!room.isShared || room.canManage) {
+            if ((!room.isShared || room.canManage) && books.size < RoomRepository.MAX_BOOKS_PER_ROOM) {
                 ExtendedFloatingActionButton(
                     onClick = { picker.launch(arrayOf("application/pdf")) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -404,6 +404,17 @@ internal fun RoomDetailScreen(
                 }
             }
 
+            if (books.size >= RoomRepository.MAX_BOOKS_PER_ROOM) {
+                item(key = "book_limit_notice") {
+                    Text(
+                        text = RoomRepository.roomBookLimitMessage(),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             if (books.isEmpty()) {
                 item(key = "empty_books") {
                     Surface(
@@ -554,7 +565,12 @@ internal fun RoomDetailScreen(
                     onClick = {
                         scope.launch {
                             try {
-                                repository.inviteRoomUser(room.id, inviteUsername)
+                                val username = inviteUsername.trim()
+                                if (roomMembers.any { it.username.equals(username, ignoreCase = true) }) {
+                                    inviteError = "That user is already a room member."
+                                    return@launch
+                                }
+                                repository.inviteRoomUser(room.id, username)
                                 showInviteDialog = false
                                 Toast.makeText(context, "Invitation sent.", Toast.LENGTH_SHORT).show()
                             } catch (error: Exception) {

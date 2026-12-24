@@ -12,7 +12,7 @@ Continue developing the Musamer Android app with the user as a learning partner.
 - Branch `master`, last commit `e856fed some enhancement`. All work described below sits uncommitted in the working tree (modified files plus untracked new files and `docs/CODING_AGENT_HANDOFF.md` itself). Nothing has been pushed or published.
 - `.gitignore` excludes `local.properties`, APKs, AABs, `dist/`, and build outputs.
 - `local.properties` contains this user's Supabase URL and publishable key. **Do not print, copy, commit, or log those values.** The publishable key is client-safe; a service-role/secret key must never go in the app.
-- `database/sql/V1__create_profiles.sql` has already been applied in the user's Supabase project.
+- `database/sql/V1__create_profiles.sql` has already been applied in the user's Supabase project. V7 and V8 are new and may not be applied yet; `cloudflare/worker/README.md` lists the full order (V1–V8).
 - This environment runs shell commands through `rtk` (see `/home/abooh/.codex/RTK.md`); prefix shell commands with `rtk`.
 
 ## Build status
@@ -31,6 +31,18 @@ Continue developing the Musamer Android app with the user as a learning partner.
 
 ### Room codes
 - Schema version 9 adds a unique `room_code` column to `reading_rooms` with migration `8 → 9` (backfill derived from the UUID) and exported schema `app/schemas/.../9.json`. New rooms get a `XXXX-XXXX` code from an alphabet excluding `0/O/1/I/L`; `LocalRoomRepository` retries on collisions via `ReaderDao.roomCodeExists`. Codes are shown and copyable in the room list and room details. Codes are local conveniences only — joining by code is not implemented.
+
+### Shared-room permissions (user decision)
+- Members are view-only. They can read a room's PDFs, comments, and strokes, and they cannot add or change anything.
+- Only room owners can add shared PDFs, comments, and strokes. An owner is the room creator, or a member the creator promotes with the `Make owner` action (`PATCH /rooms/:id/members/:memberId` with `role: "owner"`).
+- Only the room creator changes roles. A co-owner cannot remove another owner, and the creator cannot be demoted or removed.
+- `can_edit` and `can_comment` in Worker responses are `true` only for owners, and the app hides the comment and drawing buttons when they are `false`. Do not loosen `requireBookOwner` without asking the user: this rule is intended.
+
+### Room and PDF limits
+- `database/sql/V7__limit_room_pdf_count.sql` replaces `reserve_r2_upload` so a room cannot hold more than three shared PDFs, and active upload reservations count toward the limit.
+- `database/sql/V8__limit_rooms_per_account.sql` adds a `BEFORE INSERT` trigger on `reading_rooms` that stops an account from creating more than nine rooms (the number the app constant and the Worker message also use). Rooms joined as a member do not count, and existing rooms above the limit are kept.
+- The Worker maps both database errors to `409` messages, and the app checks first: `RoomRepository.MAX_ROOMS_PER_ACCOUNT` in `HomeScreen.kt`, the user's own room list for the join dialog, and the member list for the invite dialog. Change the constant and the SQL number together if the limit changes.
+- V7 and V8 were added locally; whether they are applied in the user's Supabase project is not confirmed. The user reported not running V7.
 
 ### UI / Material 3
 - Surface-container tonal palette, full typography and shape scales, tonal comments bottom sheet, segmented drawing controls, refreshed Home/room detail/auth screens with M3 app bars, persistent theme toggle, and `rememberSaveable` guest mode.

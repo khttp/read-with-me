@@ -9,6 +9,17 @@ import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.model.RoomMember
 
 interface RoomRepository {
+    companion object {
+        const val MAX_BOOKS_PER_ROOM = 3
+        const val MAX_ROOMS_PER_ACCOUNT = 9
+
+        fun roomBookLimitMessage(): String =
+            "A room can contain up to $MAX_BOOKS_PER_ROOM PDFs. Remove one before adding another."
+
+        fun accountRoomLimitMessage(): String =
+            "You can create up to $MAX_ROOMS_PER_ACCOUNT rooms with this account. Delete a room before you create another."
+    }
+
     suspend fun refresh() = Unit
 
     fun observeRooms(): Flow<List<ReadingRoom>>

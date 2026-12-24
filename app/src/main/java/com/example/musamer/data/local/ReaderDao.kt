@@ -87,8 +87,18 @@ interface ReaderDao {
     @Query("SELECT * FROM room_books WHERE room_id = :roomId ORDER BY added_at DESC")
     fun observeRoomBooks(roomId: String): Flow<List<RoomBookEntity>>
 
+    @Query("SELECT COUNT(*) FROM room_books WHERE room_id = :roomId")
+    suspend fun countRoomBooks(roomId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertRoomBook(book: RoomBookEntity)
+
+    @Transaction
+    suspend fun insertRoomBookIfBelowLimit(book: RoomBookEntity, limit: Int): Boolean {
+        if (countRoomBooks(book.roomId) >= limit) return false
+        insertRoomBook(book)
+        return true
+    }
 
     @Query("DELETE FROM freehand_strokes WHERE book_id = :bookId")
     suspend fun deleteFreehandStrokesForBook(bookId: String)

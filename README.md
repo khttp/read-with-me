@@ -2,7 +2,7 @@
 
 A local-first Android app for reading PDFs in room-based libraries, built with Kotlin, Jetpack Compose, Android storage, Room/SQLite, PDF rendering, and an optional shared-room backend.
 
-> **Current status:** guest rooms, reading progress, comments, and pen marks are stored on the device. Signed-in members can use shared rooms with cloud PDFs, page comments, and all new pen/highlighter strokes; reading progress remains device-local.
+> **Current status:** guest rooms, reading progress, comments, and pen marks are stored on the device. In shared rooms, owners can add cloud PDFs, page comments, and new pen/highlighter strokes. Members are view-only until the room creator makes them an owner. Reading progress remains device-local.
 
 ## What works today
 
@@ -42,7 +42,7 @@ The app can run fully offline. To enable account creation and sign-in:
 
 Never put a Supabase service-role or secret key in the Android app. Row-level security restricts each authenticated user to their own profile. Signing in does not make existing local rooms shared; create or join a shared room to collaborate.
 
-For shared rooms, usernames, and invitations, follow the ordered database and Worker setup in [`cloudflare/worker/README.md`](cloudflare/worker/README.md), including migrations V1–V6.
+For shared rooms, usernames, and invitations, follow the ordered database and Worker setup in [`cloudflare/worker/README.md`](cloudflare/worker/README.md), including migrations V1–V8.
 
 Shared-room backend setup is documented in [`cloudflare/worker/README.md`](cloudflare/worker/README.md), and the detailed learning guide is [`docs/STUDY_GUIDE.md`](docs/STUDY_GUIDE.md).
 

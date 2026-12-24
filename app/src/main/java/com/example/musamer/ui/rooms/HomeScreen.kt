@@ -104,6 +104,21 @@ fun HomeScreen(
     // Back from room detail goes to rooms list, not outside the app
     BackHandler(enabled = selectedRoomId != null) { selectedRoomId = null }
 
+    val atRoomLimit = sharedRoomsEnabled && !guestMode &&
+        rooms.count { it.isCreator } >= RoomRepository.MAX_ROOMS_PER_ACCOUNT
+    val openCreateRoom = {
+        if (atRoomLimit) {
+            Toast.makeText(
+                context,
+                RoomRepository.accountRoomLimitMessage(),
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            roomName = ""
+            showCreateDialog = true
+        }
+    }
+
     val selectedRoom = rooms.firstOrNull { it.id == selectedRoomId }
     if (selectedRoom != null) {
         RoomDetailScreen(
@@ -169,8 +184,7 @@ fun HomeScreen(
                             joinError = null
                             showJoinDialog = true
                         } else {
-                            roomName = ""
-                            showCreateDialog = true
+                            openCreateRoom()
                         }
                     },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -328,7 +342,12 @@ fun HomeScreen(
                     onClick = {
                         scope.launch {
                             try {
-                                when (val result = repository.joinRoomByCode(roomCode)) {
+                                val code = roomCode.trim().uppercase()
+                                if (rooms.any { it.code.equals(code, ignoreCase = true) }) {
+                                    joinError = "You are already a member of this room."
+                                    return@launch
+                                }
+                                when (val result = repository.joinRoomByCode(code)) {
                                     is RoomCodeJoinResult.Joined -> {
                                         selectedRoomId = result.room.id
                                         showJoinDialog = false
@@ -358,8 +377,7 @@ fun HomeScreen(
                     TextButton(
                         onClick = {
                             showJoinDialog = false
-                            roomName = ""
-                            showCreateDialog = true
+                            openCreateRoom()
                         }
                     ) { Text("Create new room") }
                     TextButton(onClick = { showJoinDialog = false }) { Text("Cancel") }

@@ -3,6 +3,9 @@ import type { AuthenticatedUser } from "./auth";
 import type {
   CloudMetadataProvider,
   CloudRoom,
+  CreatedCursor,
+  CursorPage,
+  RoomBookListing,
   SharedPageComment,
   SharedStroke,
 } from "./metadata";
@@ -49,13 +52,15 @@ export default {
       if (parts[0] !== "v1") return json({ error: "Not found." }, 404);
 
       if (parts.length === 2 && parts[1] === "rooms" && request.method === "GET") {
-        return json(await metadata.listRooms(user.id));
+        const page = parsePageParameters(url);
+        return json(await metadata.listRooms(user.id, page.cursor, page.limit));
       }
       if (parts.length === 2 && parts[1] === "rooms" && request.method === "POST") {
         return json(await createRoom(request, metadata, user), 201);
       }
       if (parts.length === 2 && parts[1] === "books" && request.method === "GET") {
-        return json(await metadata.listBooks(user.id));
+        const page = parsePageParameters(url);
+        return json(await metadata.listBooks(user.id, page.cursor, page.limit));
       }
       if (parts.length === 2 && parts[1] === "profile") {
         if (request.method === "GET") {
@@ -174,7 +179,8 @@ export default {
         return json(await updateRoomMemberRole(request, metadata, user, parts[2], parts[4]));
       }
       if (parts.length === 3 && parts[1] === "rooms" && request.method === "GET") {
-        return json(await listBooks(metadata, user, parts[2]));
+        const page = parsePageParameters(url);
+        return json(await listBooks(metadata, user, parts[2], page.cursor, page.limit));
       }
       if (parts.length === 3 && parts[1] === "rooms" && request.method === "PATCH") {
         return json(await renameRoom(request, metadata, user, parts[2]));
@@ -344,9 +350,41 @@ async function listBooks(
   metadata: CloudMetadataProvider,
   user: AuthenticatedUser,
   roomId: string,
-): Promise<unknown[]> {
+  cursor: CreatedCursor | null,
+  limit: number,
+): Promise<CursorPage<RoomBookListing>> {
   await requireMembership(metadata, roomId, user.id);
-  return metadata.getRoomBooks(roomId, user.id);
+  return metadata.getRoomBooks(roomId, user.id, cursor, limit);
+}
+
+function parsePageParameters(url: URL): { cursor: CreatedCursor | null; limit: number } {
+  const rawCursor = url.searchParams.get("cursor");
+  const rawLimit = url.searchParams.get("limit") ?? "100";
+  const limit = Number(rawLimit);
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 100
+  ) {
+    throw new ApiError(400, "Page limit must be between 1 and 100.");
+  }
+  if (rawCursor === null) return { cursor: null, limit };
+  try {
+    const base64 = rawCursor.replace(/-/g, "+").replace(/_/g, "/");
+    const paddedBase64 = base64 + "=".repeat((4 - base64.length % 4) % 4);
+    const cursor = JSON.parse(atob(paddedBase64)) as Partial<CreatedCursor>;
+    if (
+      typeof cursor.created_at !== "string" ||
+      !Number.isFinite(Date.parse(cursor.created_at)) ||
+      typeof cursor.id !== "string" ||
+      !UUID_PATTERN.test(cursor.id)
+    ) {
+      throw new Error("Invalid cursor.");
+    }
+    return { cursor: { created_at: cursor.created_at, id: cursor.id }, limit };
+  } catch {
+    throw new ApiError(400, "Invalid page cursor.");
+  }
 }
 
 async function listPageComments(

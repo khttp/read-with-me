@@ -1,5 +1,11 @@
 import { ApiError } from "./errors";
 
+// Message-only copies of the database limits. Keep them in sync with
+// database/sql/V7__limit_room_pdf_count.sql, database/sql/V8__limit_rooms_per_account.sql,
+// and app/src/main/java/com/example/musamer/domain/repository/RoomRepository.kt.
+const MAX_BOOKS_PER_ROOM = 3;
+const MAX_ROOMS_PER_ACCOUNT = 9;
+
 type DownloadableBook = Pick<CloudBook, "id" | "room_id" | "title" | "object_key">;
 type DeletableBook = Pick<CloudBook, "id" | "room_id" | "object_key" | "uploaded_by">;
 type StoredRoomBook = Pick<CloudBook, "id" | "object_key">;
@@ -88,7 +94,11 @@ export interface RoomInvitationListing {
 }
 
 export interface CloudMetadataProvider {
-  listRooms(userId: string): Promise<RoomListing[]>;
+  listRooms(
+    userId: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+  ): Promise<CursorPage<RoomListing>>;
   createRoom(name: string, userId: string, code: string): Promise<RoomListing>;
   joinRoom(code: string, userId: string): Promise<{
     room_id: string;
@@ -114,8 +124,17 @@ export interface CloudMetadataProvider {
   updateRoomMemberRole(roomId: string, userId: string, role: "owner" | "member"): Promise<void>;
   removeRoomMember(roomId: string, userId: string): Promise<void>;
   isMember(roomId: string, userId: string): Promise<boolean>;
-  getRoomBooks(roomId: string, userId: string): Promise<RoomBookListing[]>;
-  listBooks(userId: string): Promise<LibraryBookListing[]>;
+  getRoomBooks(
+    roomId: string,
+    userId: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+  ): Promise<CursorPage<RoomBookListing>>;
+  listBooks(
+    userId: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+  ): Promise<CursorPage<LibraryBookListing>>;
   reserveUpload(input: {
     roomId: string;
     userId: string;
@@ -164,6 +183,16 @@ export interface CloudMetadataProvider {
   deleteSharedStrokes(bookId: string, strokeIds: string[]): Promise<void>;
 }
 
+export interface CursorPage<T> {
+  items: T[];
+  next_cursor: string | null;
+}
+
+export interface CreatedCursor {
+  created_at: string;
+  id: string;
+}
+
 interface SupabaseMetadataEnv {
   SUPABASE_URL: string;
   SUPABASE_SECRET_KEY: string;
@@ -172,22 +201,30 @@ interface SupabaseMetadataEnv {
 export class SupabaseMetadataProvider implements CloudMetadataProvider {
   constructor(private readonly env: SupabaseMetadataEnv) {}
 
-  async listRooms(userId: string): Promise<RoomListing[]> {
-    const memberships = await this.request<{ room_id: string; role: "owner" | "member" }[]>(
-      `room_members?user_id=eq.${userId}&select=room_id,role`,
+  async listRooms(
+    userId: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+  ): Promise<CursorPage<RoomListing>> {
+    const memberships = await this.requestAllPages<{ room_id: string; role: "owner" | "member" }>(
+      `room_members?user_id=eq.${userId}&select=room_id,role&order=room_id.asc`,
     );
-    if (memberships.length === 0) return [];
+    if (memberships.length === 0) return { items: [], next_cursor: null };
 
-    const roomIds = memberships.map(({ room_id }) => room_id).join(",");
-    const rooms = await this.request<CloudRoom[]>(
-      `reading_rooms?id=in.(${roomIds})&select=id,room_code,name,created_by,created_at&order=created_at.desc`,
+    const rooms = await this.requestBatchedPage<CloudRoom>(
+      "reading_rooms",
+      memberships.map(({ room_id }) => room_id),
+      "select=id,room_code,name,created_by,created_at&order=created_at.desc,id.desc",
+      cursor,
+      limit + 1,
     );
     const roles = new Map(memberships.map(({ room_id, role }) => [room_id, role]));
-    return rooms.map((room) => ({
+    const items = rooms.map((room) => ({
       ...room,
       is_owner: roles.get(room.id) === "owner",
       is_creator: room.created_by === userId,
     }));
+    return this.cursorPage(items, limit);
   }
 
   async createRoom(name: string, userId: string, code: string): Promise<RoomListing> {
@@ -415,40 +452,63 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     return members.length > 0;
   }
 
-  async getRoomBooks(roomId: string, userId: string): Promise<RoomBookListing[]> {
+  async getRoomBooks(
+    roomId: string,
+    userId: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+  ): Promise<CursorPage<RoomBookListing>> {
     const role = await this.getRoomMembershipRole(roomId, userId);
     const isOwner = role === "owner";
-    const books = await this.request<CloudBook[]>(
-      `room_books?room_id=eq.${roomId}&select=id,room_id,title,object_key,file_size_bytes,uploaded_by,created_at&order=created_at.desc`,
+    const books = await this.requestCursorPage<CloudBook>(
+      `room_books?room_id=eq.${roomId}&select=id,room_id,title,object_key,file_size_bytes,uploaded_by,created_at&order=created_at.desc,id.desc`,
+      cursor,
+      limit + 1,
     );
-    return books.map((book) => ({
+    const items = books.map((book) => ({
       ...book,
       document_uri: `shared://${book.id}`,
       can_remove: isOwner,
       can_comment: isOwner,
     }));
+    return this.cursorPage(items, limit);
   }
 
-  async listBooks(userId: string): Promise<LibraryBookListing[]> {
-    const memberships = await this.request<{ room_id: string; role: "owner" | "member" }[]>(
-      `room_members?user_id=eq.${userId}&select=room_id,role`,
+  async listBooks(
+    userId: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+  ): Promise<CursorPage<LibraryBookListing>> {
+    const memberships = await this.requestAllPages<{ room_id: string; role: "owner" | "member" }>(
+      `room_members?user_id=eq.${userId}&select=room_id,role&order=room_id.asc`,
     );
-    if (memberships.length === 0) return [];
+    if (memberships.length === 0) return { items: [], next_cursor: null };
 
-    const roomIds = memberships.map(({ room_id }) => room_id).join(",");
-    const [rooms, books] = await Promise.all([
-      this.request<Pick<CloudRoom, "id" | "name" | "created_by">[]>(
-        `reading_rooms?id=in.(${roomIds})&select=id,name,created_by`,
-      ),
-      this.request<CloudBook[]>(
-        `room_books?room_id=in.(${roomIds})&select=id,room_id,title,object_key,file_size_bytes,uploaded_by,created_at&order=created_at.desc`,
-      ),
-    ]);
+    const roomIds = memberships.map(({ room_id }) => room_id);
+    const books = await this.requestBatchedPage<CloudBook>(
+      "room_books",
+      roomIds,
+      "select=id,room_id,title,object_key,file_size_bytes,uploaded_by,created_at&order=created_at.desc,id.desc",
+      cursor,
+      limit + 1,
+      "room_id",
+    );
+    const bookPage = this.cursorPage(books, limit);
+    const pageRoomIds = [...new Set(bookPage.items.map(({ room_id }) => room_id))];
+    const rooms = await this.requestBatchedPrefix<Pick<CloudRoom, "id" | "name" | "created_by">>(
+      "reading_rooms",
+      pageRoomIds,
+      "select=id,name,created_by",
+      pageRoomIds.length,
+    );
+    const ownerRooms = new Set(
+      memberships.filter(({ role }) => role === "owner").map(({ room_id }) => room_id),
+    );
     const roomsById = new Map(rooms.map((room) => [
       room.id,
-      { ...room, isOwner: memberships.some(({ room_id, role }) => room_id === room.id && role === "owner") },
+      { ...room, isOwner: ownerRooms.has(room.id) },
     ]));
-    return books.map((book) => {
+    const items = bookPage.items.map((book) => {
       const room = roomsById.get(book.room_id);
       return {
         ...book,
@@ -458,6 +518,7 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
         document_uri: `shared://${book.id}`,
       };
     });
+    return { ...bookPage, items };
   }
 
   reserveUpload(input: {
@@ -745,6 +806,18 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
       if (message.includes("Shared PDF storage is full")) {
         throw new ApiError(507, "Shared PDF storage is full.");
       }
+      if (message.includes("Room limit reached")) {
+        throw new ApiError(
+          409,
+          `You can create up to ${MAX_ROOMS_PER_ACCOUNT} rooms with this account. Delete a room before you create another.`,
+        );
+      }
+      if (message.includes("Room PDF limit reached")) {
+        throw new ApiError(
+          409,
+          `This room already has the maximum of ${MAX_BOOKS_PER_ROOM} PDFs. Remove one before adding another.`,
+        );
+      }
       if (message.includes("Invalid file size")) {
         throw new ApiError(413, "The selected PDF size is invalid.");
       }
@@ -776,4 +849,117 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     const responseText = await response.text();
     return responseText ? (JSON.parse(responseText) as T) : (undefined as T);
   }
+
+  private async requestAllPages<T>(path: string): Promise<T[]> {
+    const pageSize = 500;
+    const rows: T[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const page = await this.requestRange<T>(path, offset, pageSize);
+      rows.push(...page);
+      if (page.length < pageSize) return rows;
+    }
+  }
+
+  private async requestPrefix<T>(path: string, count: number): Promise<T[]> {
+    const pageSize = 500;
+    const rows: T[] = [];
+    for (let offset = 0; offset < count; offset += pageSize) {
+      const page = await this.requestRange<T>(path, offset, Math.min(pageSize, count - offset));
+      rows.push(...page);
+      if (page.length < Math.min(pageSize, count - offset)) return rows;
+    }
+    return rows;
+  }
+
+  private async requestBatchedPrefix<T>(
+    table: string,
+    ids: string[],
+    selection: string,
+    count: number,
+    filterColumn = "id",
+  ): Promise<T[]> {
+    const batches: string[][] = [];
+    for (let index = 0; index < ids.length; index += 100) {
+      batches.push(ids.slice(index, index + 100));
+    }
+    const rows = await Promise.all(batches.map((batch) =>
+      this.requestPrefix<T>(
+        `${table}?${filterColumn}=in.(${batch.join(",")})&${selection}`,
+        count,
+      )
+    ));
+    return rows.flat();
+  }
+
+  private requestCursorPage<T>(
+    path: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+  ): Promise<T[]> {
+    return this.requestRange<T>(`${path}${this.cursorQuery(cursor)}`, 0, limit);
+  }
+
+  private async requestBatchedPage<T>(
+    table: string,
+    ids: string[],
+    selection: string,
+    cursor: CreatedCursor | null,
+    limit: number,
+    filterColumn = "id",
+  ): Promise<T[]> {
+    const batches: string[][] = [];
+    for (let index = 0; index < ids.length; index += 100) {
+      batches.push(ids.slice(index, index + 100));
+    }
+    const cursorQuery = this.cursorQuery(cursor);
+    const rows = await Promise.all(batches.map((batch) =>
+      this.requestRange<T>(
+        `${table}?${filterColumn}=in.(${batch.join(",")})&${selection}${cursorQuery}`,
+        0,
+        limit,
+      )
+    ));
+    return rows.flat();
+  }
+
+  private cursorQuery(cursor: CreatedCursor | null): string {
+    if (!cursor) return "";
+    const query = new URLSearchParams({
+      or: `(created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id}))`,
+    });
+    return `&${query.toString()}`;
+  }
+
+  private requestRange<T>(path: string, offset: number, limit: number): Promise<T[]> {
+    return this.request<T[]>(path, {
+      headers: {
+        Range: `${offset}-${offset + limit - 1}`,
+        "Range-Unit": "items",
+      },
+    });
+  }
+
+  private cursorPage<T extends CreatedCursor>(items: T[], limit: number): CursorPage<T> {
+    items.sort(compareNewestFirst);
+    const pageItems = items.slice(0, limit);
+    return {
+      items: pageItems,
+      next_cursor: items.length > limit ? encodeCursor(pageItems.at(-1) ?? null) : null,
+    };
+  }
+}
+
+function compareNewestFirst(
+  a: { created_at: string; id: string },
+  b: { created_at: string; id: string },
+): number {
+  return b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
+}
+
+function encodeCursor(cursor: CreatedCursor | null): string | null {
+  if (!cursor) return null;
+  return btoa(JSON.stringify(cursor))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }

@@ -70,7 +70,9 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
             title = title.trim(),
             documentUri = documentUri
         )
-        readerDao.insertRoomBook(book)
+        check(readerDao.insertRoomBookIfBelowLimit(book, RoomRepository.MAX_BOOKS_PER_ROOM)) {
+            RoomRepository.roomBookLimitMessage()
+        }
         return book.toDomain()
     }
 

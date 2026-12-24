@@ -384,15 +384,14 @@ class CloudflareWorkerLibraryProvider(
     }
 
     private suspend fun fetchRooms(): List<ReadingRoom> =
-        requestArray("GET", "/v1/rooms").asArray().map(::toRoom)
+        requestPagedArray("/v1/rooms").map(::toRoom)
 
     private suspend fun fetchRoomBooks(roomId: String): List<ReadingBook> =
-        requestArray("GET", "/v1/rooms/${roomId.remoteId()}")
-            .asArray()
+        requestPagedArray("/v1/rooms/${roomId.remoteId()}")
             .map { toBook(it, roomId) }
 
     private suspend fun fetchAllBooks(): List<BookWithProgress> =
-        requestArray("GET", "/v1/books").asArray().map { book ->
+        requestPagedArray("/v1/books").map { book ->
             BookWithProgress(
                 bookId = "${CombinedRoomRepository.SHARED_ID_PREFIX}${book.getString("id")}",
                 bookTitle = book.getString("title"),
@@ -403,6 +402,42 @@ class CloudflareWorkerLibraryProvider(
                 addedAt = parseTimestamp(book.getString("created_at"))
             )
         }
+
+    private suspend fun requestPagedArray(path: String): List<JSONObject> {
+        val items = mutableListOf<JSONObject>()
+        var cursor: String? = null
+        while (true) {
+            val cursorParameter = cursor?.let {
+                "&cursor=${java.net.URLEncoder.encode(it, Charsets.UTF_8.name())}"
+            }.orEmpty()
+            val response = requestJson("GET", "$path?limit=100$cursorParameter")
+            if (response is JSONArray) {
+                repeat(response.length()) { index ->
+                    items += response.getJSONObject(index)
+                }
+                return items
+            }
+            val page = response as? JSONObject
+                ?: throw IOException("Cloud server returned an invalid page.")
+            val pageItems = page.optJSONArray("items")
+                ?: throw IOException("Cloud server returned an invalid page.")
+            repeat(pageItems.length()) { index ->
+                items += pageItems.getJSONObject(index)
+            }
+            val nextCursor = page.opt("next_cursor")
+            if (nextCursor == null || nextCursor == JSONObject.NULL) return items
+            cursor = nextCursor as? String
+                ?: throw IOException("Cloud server returned an invalid page cursor.")
+        }
+    }
+
+    private suspend fun requestJson(
+        method: String,
+        path: String,
+        body: JSONObject? = null
+    ): Any = withContext(Dispatchers.IO) {
+        parseJsonResponse(method, path, body)
+    }
 
     private suspend fun requestObject(
         method: String,

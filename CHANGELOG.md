@@ -8,7 +8,7 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 
 #### Shared-room annotations
 - Added shared page comments and freehand pen/highlighter strokes for shared-room PDFs through authenticated Worker endpoints.
-- Restricted shared annotation reads to room members and edit/delete actions to the annotation author.
+- Restricted shared annotation reads to room members. Members are view-only; only room owners (the creator, or a member the creator promotes to owner) can add, edit, or delete shared comments and strokes.
 - Kept reading progress local; existing device-local pen strokes on shared PDFs remain on that device.
 - Added `database/sql/V3__create_shared_comments_and_highlights.sql` for the shared annotation tables.
 - Added `database/sql/V4__support_shared_pen_strokes.sql` to support shared pen stroke types.
@@ -18,6 +18,15 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 - Added room member management with creator-only co-owner promotion/removal and owner-only shared comment posting.
 - Added `database/sql/V5__usernames_room_invitations_and_roles.sql`.
 - Granted the Worker `service_role` profile read/update privileges required for username invitations and profile updates in `database/sql/V6__grant_worker_profile_access.sql`.
+
+#### Room and PDF limits
+- Limited each room to three shared PDFs with `database/sql/V7__limit_room_pdf_count.sql`; the reservation function also counts active uploads so concurrent uploads cannot pass the limit.
+- Limited each account to nine created shared rooms with `database/sql/V8__limit_rooms_per_account.sql`; rooms joined as a member do not count. The SQL number, `RoomRepository.MAX_ROOMS_PER_ACCOUNT`, and the Worker message constant hold the same value.
+- Added `RoomRepository.MAX_ROOMS_PER_ACCOUNT` so the join/create flow shows the limit message before it opens the create dialog.
+- Blocked sending a room-code join request for a room the user already belongs to, and blocked inviting a username that is already a room member. The Worker returns the same two errors (`409`), so the app check is a fast path only.
+
+#### Docs
+- Recorded the shared-room rule in `requirement.md` (now version 1.2): members are read-only, and the creator can promote a member to owner, who can then write. `README.md`, `docs/STUDY_GUIDE.md`, `CHANGELOG.md`, and `docs/CODING_AGENT_HANDOFF.md` now say the same.
 
 #### PDF reader & performance
 - Implemented focal-point pinch zoom (anchors the exact point between two fingers both horizontally and vertically, including single-page centered PDFs) with smooth float scaling during pinches.
