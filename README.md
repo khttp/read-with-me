@@ -24,8 +24,7 @@ Local PDFs are opened from a persisted Android document URI and are not uploaded
 ## Project stack
 
 - Kotlin and Jetpack Compose with Material 3
-- Android `PdfRenderer`
-- ML Kit Text Recognition for selectable text fallback
+- AndroidX PDF viewer, with drawings and comment markers painted on its pages
 - Room/SQLite with explicit schema migrations
 - Kotlin Coroutines and `Flow`
 - Supabase Auth and PostgreSQL profiles with row-level security
@@ -74,7 +73,7 @@ To build the APK without installing it, run `./scripts/build-debug-apk.sh`. It w
 
 The two apps install side by side and keep separate data, so a debug build never touches the rooms and books in your installed release. Both open `musamer://auth` email links; Android asks which app to use when both are installed.
 
-Download release APKs from [GitHub Releases](https://github.com/khttp/read-with-me/releases). The app supports Android 7.0 (API 24) and newer.
+Download release APKs from [GitHub Releases](https://github.com/khttp/read-with-me/releases). The app supports Android 9 (API 28) and newer.
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for checks, commit messages, and releases.
 
@@ -88,8 +87,7 @@ flowchart LR
     Repo --> Local[LocalRoomRepository]
     Local --> DAO[Room DAO]
     DAO --> DB[Room / SQLite]
-    Reader[PDF reader] --> Renderer[Android PdfRenderer]
-    Reader --> OCR[On-device ML Kit]
+    Reader[PDF reader] --> Viewer[AndroidX PDF viewer]
     Reader --> DB
 ```
 
@@ -99,9 +97,9 @@ Supabase currently stores accounts and profiles only. Room remains the source of
 
 ## Requirements and limitations
 
-- Android phone running API 24 or newer; `minSdk` is 24.
+- Android phone running API 28 or newer; `minSdk` is 28.
 - A PDF provider that keeps the selected document available. Removing the original file or revoking access can make a book unavailable.
-- Text recognition fallback currently uses the Latin ML Kit model; scanned Arabic text is not recognized by it.
+- Selecting text needs Android 11 or newer with recent system updates. Scanned pages have no text to select.
 - Text comment markers are positioned by matching extracted text, so a marker may be missing when extraction does not match the saved quote.
 - Room codes (`XXXX-XXXX`) are local identifiers for convenient sharing; they are not invitations, and joining a room by code is not implemented yet.
 - Shared comments and all new freehand strokes sync for shared-room PDFs; reading progress remains local.

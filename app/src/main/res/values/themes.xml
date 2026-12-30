@@ -10,4 +10,28 @@
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.Musamer</item>
     </style>
+
+    <!-- Colors for the PDF viewer's own controls, such as the scroll handle. -->
+    <style name="Theme.Musamer.Pdf.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#0C6B59</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#CDE9DE</item>
+        <item name="colorSurface">#F5FBF7</item>
+        <item name="colorOnSurface">#171D1B</item>
+        <item name="colorOnSurfaceVariant">#3F4945</item>
+        <item name="colorSurfaceContainerHigh">#E3EAE6</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#E9EFEB</item>
+    </style>
+    <style name="Theme.Musamer.Pdf.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#86D6BF</item>
+        <item name="colorOnPrimary">#00382D</item>
+        <item name="colorSecondaryContainer">#334C44</item>
+        <item name="colorSurface">#0E1513</item>
+        <item name="colorOnSurface">#DEE4E0</item>
+        <item name="colorOnSurfaceVariant">#BFC9C4</item>
+        <item name="colorSurfaceContainerHigh">#252B29</item>
+        <item name="colorSurfaceContainerLowest">#090F0D</item>
+        <item name="colorSurfaceContainer">#1B211F</item>
+    </style>
 </resources>

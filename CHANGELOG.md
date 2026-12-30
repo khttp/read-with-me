@@ -10,6 +10,11 @@ earlier were written by hand.
 - Redesigned the app on Material 3, with new green light and dark themes. Profile now has System, Light and Dark, and optional wallpaper colors on Android 12 and newer.
 - Rooms opens with a "Continue reading" card and shows how many books each room has. Rooms and the library show reading progress on every book.
 - The reader has one floating bar for pages, zoom and drawing.
+- New PDF viewer: smooth scrolling and zoom up to 500%, with text that stays sharp. Pages you have already read no longer reload when you scroll back.
+- Selected text has a "Comment" action in its toolbar.
+- The app is much smaller: the release APK went from 68 MB to about 6.5 MB.
+- Musamer now needs Android 9 or newer. Text on scanned pages can no longer be selected.
+- Fixed a crash when the phone is rotated.
 - Page comments are chat bubbles with quoted text and dates. Hold your own comment to edit or delete it. Long comments collapse, and Arabic and other right-to-left text is laid out correctly.
 - Fixed books that reopened on page 1 and lost the saved page.
 - Fixed missing rename and delete buttons for rooms stored on the device.

@@ -51,7 +51,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // App went to the background: keep the process alive for 2 minutes so a
         // quick switch back does not cold-start the app.
-        if (!isFinishing) {
+        // A rotation stops this screen and starts it again at once. Starting and stopping the
+        // service that quickly makes Android close the app.
+        if (!isChangingConfigurations && !isFinishing) {
             AppKeepAliveService.start(this)
         }
     }

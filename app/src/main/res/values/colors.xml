@@ -11,4 +11,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- Replaces the purple text selection handles of the PDF viewer library. -->
+    <color name="pdf_viewer_selection_handles">#0C6B59</color>
 </resources>

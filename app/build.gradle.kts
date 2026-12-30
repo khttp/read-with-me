@@ -41,7 +41,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.musamer"
-        minSdk = 24
+        minSdk = 28
         targetSdk = 37
         versionCode = libs.versions.appVersionCode.get().toInt()
         versionName = libs.versions.appVersionName.get()
@@ -94,7 +94,7 @@ android {
             signingConfig = signingConfigs.findByName("release")
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlinx.**")
+                packageScope = setOf("androidx.**", "kotlinx.**", "com.google.android.material.**")
             }
         }
     }
@@ -102,6 +102,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
         isCoreLibraryDesugaringEnabled = true
+    }
+    packaging {
+        // Releases are downloaded as APK files, so keep the code compressed in them.
+        dex.useLegacyPackaging = true
     }
     buildFeatures {
         compose = true
@@ -130,13 +134,14 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.mlkit.text.recognition)
-    implementation(libs.pdfiumandroid)
+    implementation(libs.androidx.pdf.viewer)
+    implementation(libs.androidx.pdf.document.service)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.uiautomator)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

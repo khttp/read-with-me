@@ -3,18 +3,16 @@ package com.example.musamer.ui.reader
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.util.Log
 import android.util.LruCache
-import io.legere.pdfiumandroid.suspend.PdfiumCoreKt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * Process-lifetime LRU cache for PDF cover bitmaps (page 0 only).
- * Uses PDFium so covers render accurately on all Android versions, including Arabic/RTL fonts.
- * A new [PdfiumCoreKt] is created per load call to avoid static-init / native-library timing
- * issues; the document is closed immediately after rendering.
+ * Uses the system PDF renderer, so the app does not have to ship its own.
  */
 object PdfCoverCache {
 
@@ -37,27 +35,17 @@ object PdfCoverCache {
             try {
                 val fd = context.contentResolver.openFileDescriptor(Uri.parse(documentUri), "r")
                     ?: return@withContext null
-
-                // Create PdfiumCoreKt here (not at class-init time) so the native
-                // library is guaranteed to be loaded before construction.
-                val core = PdfiumCoreKt(Dispatchers.IO)
-
                 fd.use { fileDescriptor ->
-                    core.newDocument(fileDescriptor).use { doc ->
-                        if (doc.getPageCount() == 0) return@withContext null
-
-                        val page = doc.openPage(0) ?: return@withContext null
-                        page.use {
-                            val w = COVER_WIDTH_PX
-                            val pageW = page.getPageWidthPoint()
-                            val pageH = page.getPageHeightPoint()
-                            val h = if (pageW > 0) {
-                                (w.toLong() * pageH / pageW).coerceIn(1L, 4000L).toInt()
-                            } else w
-
-                            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    PdfRenderer(fileDescriptor).use { renderer ->
+                        if (renderer.pageCount == 0) return@withContext null
+                        renderer.openPage(0).use { page ->
+                            val height = (COVER_WIDTH_PX.toLong() * page.height / page.width)
+                                .coerceIn(1L, 4000L).toInt()
+                            val bitmap = Bitmap.createBitmap(
+                                COVER_WIDTH_PX, height, Bitmap.Config.ARGB_8888
+                            )
                             bitmap.eraseColor(Color.WHITE)
-                            page.renderPageBitmap(bitmap, 0, 0, w, h, false, false, 72)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             cache.put(documentUri, bitmap)
                             bitmap
                         }

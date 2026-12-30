@@ -152,10 +152,10 @@ internal fun ReaderBottomBar(
                 ) {
                     Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Next page")
                 }
-                IconButton(onClick = onZoomOut, enabled = zoom > 50) {
+                IconButton(onClick = onZoomOut, enabled = zoom > MIN_ZOOM_PERCENT) {
                     Icon(painterResource(R.drawable.ic_zoom_out), contentDescription = "Zoom out")
                 }
-                IconButton(onClick = onZoomIn, enabled = zoom < 250) {
+                IconButton(onClick = onZoomIn, enabled = zoom < MAX_ZOOM_PERCENT) {
                     Icon(painterResource(R.drawable.ic_zoom_in), contentDescription = "Zoom in")
                 }
                 if (canDraw) {

@@ -185,7 +185,7 @@ fun PdfReaderScreen(
                     pageNumber = savedSession.currentPage
                     requestedPage = savedSession.currentPage
                     pageRequestId += 1
-                    zoom = savedSession.zoom.coerceIn(50, 250)
+                    zoom = savedSession.zoom.coerceIn(MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT)
                     lastOpenedBookId = savedSession.bookId
                 }
             }
@@ -400,7 +400,7 @@ fun PdfReaderScreen(
                                 pageNumber = progress?.currentPage ?: 0
                                 requestedPage = progress?.currentPage ?: 0
                                 pageRequestId += 1
-                                zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
+                                zoom = progress?.zoom?.coerceIn(MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT) ?: 100
                                 drawingMode = false
                                 controlsVisible = true
                                 showHome = false
@@ -427,7 +427,6 @@ fun PdfReaderScreen(
                     requestedPage = requestedPage,
                     pageRequestId = pageRequestId,
                     zoom = zoom,
-                    controlsVisible = controlsVisible,
                     drawingMode = drawingMode && canEditCurrentBook,
                     showAnnotations = showAnnotations,
                     highlighterMode = highlighterMode,
@@ -456,7 +455,7 @@ fun PdfReaderScreen(
                         controlsVisible = true
                     },
                     onZoomTo = { targetZoom ->
-                        zoom = targetZoom.roundToInt().coerceIn(50, 250)
+                        zoom = targetZoom.roundToInt().coerceIn(MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT)
                     },
                     onScreenTap = { controlsVisible = !controlsVisible },
                     onPageCount = { count ->
@@ -538,8 +537,8 @@ fun PdfReaderScreen(
                                 pageRequestId += 1
                             },
                             zoom = zoom,
-                            onZoomOut = { zoom = (zoom - 25).coerceAtLeast(50) },
-                            onZoomIn = { zoom = (zoom + 25).coerceAtMost(250) },
+                            onZoomOut = { zoom = (zoom - 25).coerceAtLeast(MIN_ZOOM_PERCENT) },
+                            onZoomIn = { zoom = (zoom + 25).coerceAtMost(MAX_ZOOM_PERCENT) },
                             onResetZoom = { zoom = 100 },
                             onGoToPage = {
                                 goToPageInput = (pageNumber + 1).toString()

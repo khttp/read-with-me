@@ -89,7 +89,7 @@ Continue developing the Musamer Android app with the user as a learning partner.
 - Make the eraser undoable (soft-delete strokes instead of hard-deleting rows).
 - Link `page_comments` by `book_id` instead of `document_uri` (same PDF in two rooms currently shares comments).
 - Move direct `ReaderDao` calls out of reader UI files behind `CommentRepository` / `ReadingProgressRepository` / `AnnotationRepository`.
-- Zoom-aware/tiled rendering (or evaluate PDFium for RTL text and multi-line highlight rects); add real text-range highlights.
+- Add real text-range highlights.
 - Split `HomeScreen.kt` (still ~830 lines) into `HomeScreen.kt` + `RoomDetailScreen.kt` if it keeps growing.
 - Supabase resend-confirmation action and custom SMTP; `adb` lookup via `ANDROID_HOME` in `scripts/build-and-install-debug.sh`.
 - Backend phases from `requirement.md`: Flyway migrations for rooms/members/invitations/books/highlights/comments/notes/progress, RLS policies, Worker + private R2 bucket replacing the placeholder sync button, and the `pending_sync` offline queue.

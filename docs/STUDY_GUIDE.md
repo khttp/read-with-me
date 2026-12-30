@@ -35,8 +35,8 @@ The requirements and intended larger roadmap live in [`requirement.md`](../requi
 | [`PdfDocumentView.kt`](../app/src/main/java/com/example/musamer/ui/reader/PdfDocumentView.kt) | Page composition, rendering, zoom and gesture handling, text-selection overlays, and drawing layers. |
 | [`PdfReaderToolbars.kt`](../app/src/main/java/com/example/musamer/ui/reader/PdfReaderToolbars.kt) | Top and bottom bars for reading and drawing modes, plus the color swatches. |
 | [`PageCommentsSheet.kt`](../app/src/main/java/com/example/musamer/ui/reader/PageCommentsSheet.kt) | Comments bottom sheet, comment cards, and the delete confirmation dialog. |
-| [`PdfDocumentSession.kt`](../app/src/main/java/com/example/musamer/ui/reader/PdfDocumentSession.kt) | One thread-safe `PdfRenderer` session per book plus the bitmap and OCR line caches. |
-| [`PdfTextRecognition.kt`](../app/src/main/java/com/example/musamer/ui/reader/PdfTextRecognition.kt) | Reads embedded PDF text or recognizes text from a page bitmap for selection. |
+| [`ReaderPdfView.kt`](../app/src/main/java/com/example/musamer/ui/reader/ReaderPdfView.kt) | The AndroidX PDF viewer plus drawing, erasing and comment markers. |
+| [`CachedPdfDocument.kt`](../app/src/main/java/com/example/musamer/ui/reader/CachedPdfDocument.kt) | Keeps rendered pages in memory, prepares the next ones, and finds quoted text. |
 | [`FreehandDrawing.kt`](../app/src/main/java/com/example/musamer/ui/reader/FreehandDrawing.kt) | Marker/pen styles, normalized stroke storage format, and drawing code. |
 | [`HomeScreen.kt`](../app/src/main/java/com/example/musamer/ui/rooms/HomeScreen.kt) | Home, room list/details, room and book actions, document picker. |
 | [`RoomRepository.kt`](../app/src/main/java/com/example/musamer/domain/repository/RoomRepository.kt) | Provider-independent contract for room and book operations. |
@@ -101,9 +101,9 @@ This demonstrates a common local-data pattern: **write to the database, observe 
 2. The returned `content://` URI identifies the provider's file. `takePersistableUriPermission` asks Android to keep read access after the picker closes and the app restarts.
 3. The app reads a display name and saves a `RoomBookEntity` with a UUID, room ID, title, and URI.
 4. When the user taps a book, the reader asks for its `BookReadingProgressEntity` by book ID.
-5. `PdfRenderer` opens a file descriptor for the URI and renders individual pages into bitmaps.
+5. `SandboxedPdfLoader` opens the URI in a separate process, and the viewer draws its pages.
 
-The reader first extracts embedded text and bounds from the PDF with PDFium. If a page has no embedded text, it runs the rendered page bitmap through on-device ML Kit text recognition. The resulting lines are placed over the bitmap as transparent Compose text inside a `SelectionContainer`, so a long press can select and copy without changing how the page looks. OCR runs on the phone; the Latin model adds some size to the APK, and scanned Arabic pages are not recognized by this model. `PdfDocumentSession` keeps one recognizer for the PDF session and closes it when the reader leaves composition.
+A long press selects the text stored in the PDF. `CachedPdfDocument` searches the page for a comment's quote to place its marker. Scanned pages have no stored text, so nothing can be selected on them.
 
 Compose `SelectionState` exposes the text currently selected in the container. The reader uses that value to offer **Comment on selection**. The saved comment stores the selected quote internally to find its position on the page, but the comments dialog displays only the user's note. For anchored comments, the reader matches the saved quote to the page's extracted text and places a comment icon at the start of its line. Tapping the marker opens that page's comments. The marker location is inferred from the text and may be unavailable if extraction does not match the saved quote.
 
@@ -181,7 +181,7 @@ When changing an entity, update the database version and add the next migration 
 
 ### PDF rendering and scrolling
 
-The PDF reader uses Android's `PdfRenderer`. It creates a `LazyColumn` with one item per page, so pages can be composed as needed rather than laid out as one giant column. Each page is rendered off the UI thread to a bitmap. The page itself can be wider than the screen and uses horizontal scrolling for zoom.
+The PDF reader extends the AndroidX `PdfView` in `ReaderPdfView`. The viewer handles scrolling, flings and zoom, and draws tiles when zoomed in so text stays sharp. `CachedPdfDocument` keeps rendered pages in a cache sized to the device's memory (48-256 MB), because the viewer drops pages that are more than two pages away. Drawings use page coordinates from 0 to 1 and are painted in the same pass as the page.
 
 `rememberLazyListState` holds scroll state. `snapshotFlow` watches the first visible page index; `distinctUntilChanged` avoids reporting the same index repeatedly. That index updates the reader's current page and then the saved progress.
 
@@ -189,7 +189,7 @@ Pinch zoom watches pointer events before the list handles them. It measures the 
 
 The toolbar's pen button switches to drawing mode, which replaces the regular reader toolbar with a focused annotation bar. A drag on a page creates normalized x/y points between 0 and 1. Local/guest books store pen and marker strokes in the local `freehand_strokes` table. New strokes on shared-room books, whether pen or marker, are stored through the Worker and shared with room members. Previously saved local strokes on a shared book remain local. Marker colors include yellow, mint, and pink. Because strokes are relative to the page, they scale with zoom. Drawing mode temporarily disables one-finger page scrolling so a drag draws; choose Done to scroll again.
 
-The reader extracts embedded PDF text with PDFium. When a page has no text layer, an on-device ML Kit recognizer reads the page bitmap and returns line text plus bounds. The code places each line as invisible selectable Compose text over the same page image, allowing long-press selection without changing the visual PDF. This OCR uses ML Kit's bundled Latin model; it works offline but adds to the APK size. The marker tool draws over page content and works independently of text selection; it currently highlights with a finger drag rather than converting a selected text range into a saved highlight.
+Text selection comes from the AndroidX viewer, which adds a **Comment** action to its toolbar. The marker tool draws over page content and works independently of text selection.
 
 ## 6. Database tables in the prototype
 
@@ -223,7 +223,7 @@ Avoid changing a database entity without a migration. Avoid storing an Android `
 1. Read `MainActivity.kt`, then follow into `PdfReaderScreen()`.
 2. Read `HomeScreen()` and trace the Create room button into `RoomRepository`.
 3. Follow `LocalRoomRepository` into the matching DAO query and entity.
-4. Trace a PDF picker result into `RoomBookEntity`, then into `PdfRenderer`.
+4. Trace a PDF picker result into `RoomBookEntity`, then into `CachedPdfDocument`.
 5. Trace a page scroll into `pageNumber` and the progress-saving `LaunchedEffect`.
 6. Trace comment observation, edit, and soft delete through `ReaderDao`.
 7. Read the migration chain and compare it with the exported JSON schemas.
