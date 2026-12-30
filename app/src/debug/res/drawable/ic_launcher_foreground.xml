@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Musamer book with "DEV" under it. The letters keep the debug build recognizable when
+     Android draws the icon in one color (themed icons). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.66"
+        android:scaleY="0.66"
+        android:translateY="-7">
+        <path
+            android:fillColor="#F4F0E5"
+            android:pathData="M53,37C45,32 35,30 26,32L26,71C35,69 45,71 53,76Z" />
+        <path
+            android:fillColor="#FFFDF6"
+            android:pathData="M55,37C63,32 73,30 82,32L82,71C73,69 63,71 55,76Z" />
+    </group>
+    <path
+        android:pathData="M39,67V77H42A5,5 0 0,0 42,67ZM58,67H52V77H58M52,72H57M62,67L65.5,77L69,67"
+        android:strokeWidth="2.6"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

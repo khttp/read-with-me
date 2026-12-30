@@ -11,6 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +30,9 @@ internal fun EmptyStateCard(
     body: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null
 ) {
     AppCard(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -64,6 +67,9 @@ internal fun EmptyStateCard(
                     Spacer(Modifier.size(8.dp))
                     Text(actionLabel)
                 }
+            }
+            if (secondaryLabel != null && onSecondaryAction != null) {
+                TextButton(onClick = onSecondaryAction) { Text(secondaryLabel) }
             }
         }
     }

@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,7 +51,6 @@ import com.example.musamer.domain.repository.SignUpResult
 import com.example.musamer.ui.components.LaunchSplashScreen
 import com.example.musamer.ui.components.PasswordField
 import com.example.musamer.ui.reader.PdfReaderScreen
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val AUTH_LOG_TAG = "MusamerAuth"
@@ -116,8 +115,6 @@ private fun signUpErrorMessage(error: Exception): String {
 
 @Composable
 fun AuthGate(
-    darkTheme: Boolean,
-    onToggleTheme: () -> Unit,
     recoveryUrl: String? = null
 ) {
     val repository: AuthRepository? = remember {
@@ -156,15 +153,11 @@ fun AuthGate(
 
     when {
         isSettingNewPassword && repository != null -> ResetPasswordScreen(
-            darkTheme = darkTheme,
-            onToggleTheme = onToggleTheme,
             onSetPassword = { newPassword -> repository.updatePassword(newPassword) },
             onDone = { isSettingNewPassword = false }
         )
         offlineMode || repository == null -> PdfReaderScreen(
             guestMode = true,
-            darkTheme = darkTheme,
-            onToggleTheme = onToggleTheme,
             onRequestSignIn = if (repository == null) null else { { offlineMode = false } }
         )
         effectiveAuthState is AuthState.Loading -> LaunchSplashScreen()
@@ -173,8 +166,6 @@ fun AuthGate(
             val profile = profileOverride?.takeIf { it.id == currentProfile.id } ?: currentProfile
             PdfReaderScreen(
                 profile = profile,
-                darkTheme = darkTheme,
-                onToggleTheme = onToggleTheme,
                 cloudWorkerUrl = BuildConfig.CLOUDFLARE_WORKER_URL,
                 cloudAuthRepository = repository,
                 onUpdateDisplayName = { name ->
@@ -191,8 +182,6 @@ fun AuthGate(
         }
         else -> AuthScreen(
             state = effectiveAuthState,
-            darkTheme = darkTheme,
-            onToggleTheme = onToggleTheme,
             onContinueOffline = { offlineMode = true },
             onSignIn = { email, password -> repository.signIn(email, password) },
             onRequestPasswordReset = { email -> repository.requestPasswordReset(email) },
@@ -204,8 +193,6 @@ fun AuthGate(
 @Composable
 private fun AuthScreen(
     state: AuthState,
-    darkTheme: Boolean,
-    onToggleTheme: () -> Unit,
     onContinueOffline: () -> Unit,
     onSignIn: suspend (String, String) -> Unit,
     onSignUp: suspend (String, String, String) -> SignUpResult,
@@ -233,8 +220,6 @@ private fun AuthScreen(
     val fieldShape = RoundedCornerShape(14.dp)
 
     AuthScreenShell(
-        darkTheme = darkTheme,
-        onToggleTheme = onToggleTheme,
         headline = if (isCreatingAccount) "Create your account" else "Welcome back",
         subtitle = "Sign in to sync your profile, or continue as a guest on this device.",
         cardContent = {

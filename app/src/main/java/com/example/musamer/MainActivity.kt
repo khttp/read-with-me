@@ -2,18 +2,20 @@ package com.example.musamer
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.musamer.data.remote.AppKeepAliveService
 import com.example.musamer.ui.auth.AuthGate
+import com.example.musamer.ui.theme.AppearanceState
 import com.example.musamer.ui.theme.MusamerTheme
 
 class MainActivity : ComponentActivity() {
@@ -25,29 +27,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         passwordResetUrl = intent?.data?.toString()
+        val appearance = AppearanceState(getSharedPreferences("app_preferences", Context.MODE_PRIVATE))
         setContent {
-            val preferences = remember {
-                getSharedPreferences("app_preferences", Context.MODE_PRIVATE)
+            val darkTheme = appearance.isDark
+            // The status and navigation bar icons follow the app theme, not the system theme.
+            LaunchedEffect(darkTheme) {
+                val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }
-            val systemDarkTheme = isSystemInDarkTheme()
-            var savedDarkTheme by remember {
-                mutableStateOf<Boolean?>(
-                    if (preferences.contains("dark_theme")) {
-                        preferences.getBoolean("dark_theme", systemDarkTheme)
-                    } else null
-                )
-            }
-            val darkTheme = savedDarkTheme ?: systemDarkTheme
-            MusamerTheme(darkTheme = darkTheme) {
-                AuthGate(
-                    darkTheme = darkTheme,
-                    recoveryUrl = passwordResetUrl,
-                    onToggleTheme = {
-                        val nextTheme = !darkTheme
-                        savedDarkTheme = nextTheme
-                        preferences.edit().putBoolean("dark_theme", nextTheme).apply()
-                    }
-                )
+            MusamerTheme(appearance) {
+                AuthGate(recoveryUrl = passwordResetUrl)
             }
         }
     }

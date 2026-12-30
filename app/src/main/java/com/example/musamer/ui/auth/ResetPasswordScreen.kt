@@ -31,8 +31,6 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun ResetPasswordScreen(
-    darkTheme: Boolean,
-    onToggleTheme: () -> Unit,
     onSetPassword: suspend (String) -> Unit,
     onDone: () -> Unit,
     title: String = "Set a new password",
@@ -49,8 +47,6 @@ internal fun ResetPasswordScreen(
     val canSubmit = !isBusy && password.length >= 6 && passwordsMatch
 
     AuthScreenShell(
-        darkTheme = darkTheme,
-        onToggleTheme = onToggleTheme,
         headline = title,
         subtitle = "Type the new password two times. Use at least 6 characters.",
         cardContent = {

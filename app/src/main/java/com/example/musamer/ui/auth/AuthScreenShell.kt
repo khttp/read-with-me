@@ -32,8 +32,6 @@ import com.example.musamer.ui.theme.ThemeToggleButton
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AuthScreenShell(
-    darkTheme: Boolean,
-    onToggleTheme: () -> Unit,
     headline: String,
     subtitle: String,
     cardContent: @Composable ColumnScope.() -> Unit,
@@ -50,7 +48,7 @@ internal fun AuthScreenShell(
                     containerColor = Color.Transparent
                 ),
                 actions = {
-                    ThemeToggleButton(darkTheme = darkTheme, onToggle = onToggleTheme)
+                    ThemeToggleButton()
                 }
             )
         }

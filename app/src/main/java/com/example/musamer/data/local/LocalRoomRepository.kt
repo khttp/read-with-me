@@ -90,7 +90,8 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
                     roomName = row.roomName,
                     currentPage = row.currentPage,
                     pageCount = row.pageCount,
-                    addedAt = row.addedAt
+                    addedAt = row.addedAt,
+                    roomId = row.roomId
                 )
             }
         }

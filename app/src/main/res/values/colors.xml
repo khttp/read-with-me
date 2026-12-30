@@ -2,6 +2,8 @@
 <resources>
     <color name="brand_navy">#245448</color>
     <color name="brand_gold">#E6B35A</color>
+    <!-- The Evergreen surface color, shown before Compose draws. -->
+    <color name="window_background">#F5FBF7</color>
     <color name="purple_200">#FFBB86FC</color>
     <color name="purple_500">#FF6200EE</color>
     <color name="purple_700">#FF3700B3</color>

@@ -2,6 +2,7 @@ package com.example.musamer.ui.reader
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,13 +13,19 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,15 +40,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
-import android.widget.Toast
-import com.example.musamer.data.remote.CombinedRoomRepository
-import com.example.musamer.data.remote.FilePickerKeepAliveService
-import com.example.musamer.data.remote.CloudLibraryProviderFactory
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.musamer.data.local.LocalReaderRepositories
 import com.example.musamer.data.local.ReaderDatabase
+import com.example.musamer.data.remote.CloudLibraryProviderFactory
+import com.example.musamer.data.remote.CombinedRoomRepository
+import com.example.musamer.data.remote.RoomAwareCommentRepository
 import com.example.musamer.domain.model.BookReadingProgress
 import com.example.musamer.domain.model.FreehandStroke
 import com.example.musamer.domain.model.PageComment
@@ -49,7 +54,6 @@ import com.example.musamer.domain.model.ReadingSession
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.domain.repository.AuthRepository
 import com.example.musamer.ui.rooms.HomeScreen
-import com.example.musamer.data.remote.RoomAwareCommentRepository
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -63,8 +67,6 @@ import kotlinx.coroutines.launch
 fun PdfReaderScreen(
     profile: UserProfile? = null,
     guestMode: Boolean = false,
-    darkTheme: Boolean = false,
-    onToggleTheme: () -> Unit = {},
     onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
     onUpdateUsername: (suspend (String) -> Unit)? = null,
@@ -324,7 +326,8 @@ fun PdfReaderScreen(
         }
     }
 
-    LaunchedEffect(documentUri, controlsVisible, drawingMode) {
+    // Using a toolbar button changes pageRequestId or zoom, which restarts the timer.
+    LaunchedEffect(documentUri, controlsVisible, drawingMode, pageRequestId, zoom) {
         if (documentUri != null && controlsVisible && !drawingMode) {
             delay(3_000)
             controlsVisible = false
@@ -340,11 +343,22 @@ fun PdfReaderScreen(
         }
     }
 
-    Scaffold(
+    Surface(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets)) {
+        color = if (showHome) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceDim
+    ) {
+        if (!showHome) {
+            // Continues the reader top bar behind the status bar.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight(Alignment.Top)
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+            )
+        }
+        // The home screens place their own bars behind the system bars.
+        Box(if (showHome) Modifier.fillMaxSize() else Modifier.fillMaxSize().systemBarsPadding()) {
             if (showHome && !sessionLoaded) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else if (showHome) {
@@ -355,8 +369,6 @@ fun PdfReaderScreen(
                     profile = profile,
                     guestMode = guestMode,
                     sharedRoomsEnabled = cloudProvider != null,
-                    darkTheme = darkTheme,
-                    onToggleTheme = onToggleTheme,
                     onRequestSignIn = onRequestSignIn,
                     onUpdateDisplayName = onUpdateDisplayName,
                     onUpdateUsername = onUpdateUsername,
@@ -422,7 +434,7 @@ fun PdfReaderScreen(
                     eraserMode = eraserMode,
                     penColor = penColor,
                     highlightColor = highlightColor,
-                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceDim),
                     onCommentOnText = if (canEditCurrentBook) {
                         { selectedPage, selectedText ->
                             pageNumber = selectedPage
@@ -479,7 +491,6 @@ fun PdfReaderScreen(
                             pageNumber = pageNumber,
                             pageCount = pageCount,
                             showAnnotations = showAnnotations,
-                            canEdit = canEditCurrentBook,
                             onToggleAnnotations = { showAnnotations = !showAnnotations },
                             onOpenHome = {
                                 drawingMode = false
@@ -491,12 +502,6 @@ fun PdfReaderScreen(
                                 commentAnchorText = null
                                 editingCommentId = null
                                 commentDialogVisible = true
-                            },
-                            onToggleDrawing = {
-                                highlighterMode = false
-                                eraserMode = false
-                                drawingMode = true
-                                controlsVisible = true
                             }
                         )
                     }
@@ -523,6 +528,7 @@ fun PdfReaderScreen(
                         ReaderBottomBar(
                             pageNumber = pageNumber,
                             pageCount = pageCount,
+                            canDraw = canEditCurrentBook,
                             onPrevious = {
                                 requestedPage = (pageNumber - 1).coerceAtLeast(0)
                                 pageRequestId += 1
@@ -538,6 +544,12 @@ fun PdfReaderScreen(
                             onGoToPage = {
                                 goToPageInput = (pageNumber + 1).toString()
                                 goToPageDialogVisible = true
+                            },
+                            onStartDrawing = {
+                                highlighterMode = false
+                                eraserMode = false
+                                drawingMode = true
+                                controlsVisible = true
                             }
                         )
                     }
@@ -565,9 +577,11 @@ fun PdfReaderScreen(
             currentUserDisplayName = profile?.displayName.orEmpty(),
             currentUserUsername = profile?.username.orEmpty(),
             commentDraft = commentDraft,
+            quotedText = commentAnchorText,
             editingCommentId = editingCommentId,
             editCommentDraft = editCommentDraft,
             onCommentDraftChange = { commentDraft = it },
+            onRemoveQuote = { commentAnchorText = null },
             onEditCommentDraftChange = { editCommentDraft = it },
             onStartEditing = { comment ->
                 editCommentDraft = comment.content
@@ -597,7 +611,6 @@ fun PdfReaderScreen(
                         )
                         commentDraft = ""
                         commentAnchorText = null
-                        commentDialogVisible = false
                     }
                 }
             },

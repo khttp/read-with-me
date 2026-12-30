@@ -16,6 +16,7 @@ data class BookWithProgressRow(
     @ColumnInfo(name = "document_uri") val documentUri: String,
     @ColumnInfo(name = "added_at") val addedAt: Long,
     // from reading_rooms
+    @ColumnInfo(name = "room_id") val roomId: String,
     @ColumnInfo(name = "room_name") val roomName: String,
     // from book_reading_progress (nullable — book may never have been opened)
     @ColumnInfo(name = "current_page") val currentPage: Int?,
@@ -172,6 +173,7 @@ interface ReaderDao {
             "rb.title AS book_title, " +
             "rb.document_uri AS document_uri, " +
             "rb.added_at AS added_at, " +
+            "rr.id AS room_id, " +
             "rr.name AS room_name, " +
             "brp.current_page AS current_page, " +
             "brp.page_count AS page_count, " +

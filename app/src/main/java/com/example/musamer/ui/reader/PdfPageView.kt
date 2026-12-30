@@ -403,7 +403,14 @@ internal fun PdfPage(
                 }
                 if (sideInset > 0.dp) Spacer(Modifier.width(sideInset))
             }
-            loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+            // As tall as a real page. Shorter placeholders would let the whole book fit on the
+            // screen, and the jump to the saved page would stop at page 1.
+            loading -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f / (A4_HEIGHT_TO_WIDTH * zoom / 100f)),
+                contentAlignment = Alignment.Center
+            ) {
                 CircularProgressIndicator()
             }
             else -> Text(
@@ -414,6 +421,8 @@ internal fun PdfPage(
         }
     }
 }
+
+private const val A4_HEIGHT_TO_WIDTH = 1.414f
 
 private fun String.normalizedForMatching(): String =
     lowercase().filter { it.isLetterOrDigit() }

@@ -1,11 +1,9 @@
 package com.example.musamer.ui.components
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
 /**
  * The one card container. Every grouped block of content (profile, room code, members, empty
@@ -17,8 +15,8 @@ internal fun AppCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val color = MaterialTheme.colorScheme.surfaceContainerLow
+    val shape = MaterialTheme.shapes.large
+    val color = MaterialTheme.colorScheme.surfaceContainer
     if (onClick != null) {
         Surface(
             onClick = onClick,

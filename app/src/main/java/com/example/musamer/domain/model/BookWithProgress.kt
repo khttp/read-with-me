@@ -13,8 +13,27 @@ data class BookWithProgress(
     val currentPage: Int?,
     /** Total pages in the PDF. 0 or null means not yet known. */
     val pageCount: Int?,
-    val addedAt: Long
+    val addedAt: Long,
+    /** Empty when the server does not send it. */
+    val roomId: String = ""
 ) {
+    /** Such as "Page 65 of 412". */
+    val pageLabel: String
+        get() = when {
+            currentPage == null -> "Not started"
+            pageCount != null && pageCount > 0 -> "Page ${currentPage + 1} of $pageCount"
+            else -> "Page ${currentPage + 1}"
+        }
+
+    fun toReadingBook() = ReadingBook(
+        id = bookId,
+        roomId = roomId,
+        title = bookTitle,
+        documentUri = documentUri,
+        addedAt = addedAt,
+        isShared = documentUri.startsWith("shared://")
+    )
+
     /** Progress as a fraction 0.0–1.0, or 0.0 if page count is unknown. */
     val progressFraction: Float
         get() {

@@ -7,31 +7,21 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,24 +30,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.musamer.R
+import com.example.musamer.domain.model.BookWithProgress
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
 import com.example.musamer.domain.model.RoomMember
 import com.example.musamer.domain.model.RoomPermissions
 import com.example.musamer.domain.repository.RoomRepository
-import com.example.musamer.ui.components.AppCard
 import com.example.musamer.ui.components.AppTopBar
-import com.example.musamer.ui.reader.BookCoverImage
+import com.example.musamer.ui.components.EmptyStateCard
+import com.example.musamer.ui.components.GroupedRowGap
+import com.example.musamer.ui.components.SectionHeader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -70,8 +59,7 @@ import kotlinx.coroutines.withContext
 internal fun RoomDetailScreen(
     room: ReadingRoom,
     repository: RoomRepository,
-    lastOpenedBookId: String?,
-    lastOpenedDocumentUri: String?,
+    library: List<BookWithProgress>,
     onBack: () -> Unit,
     onOpenBook: (ReadingBook) -> Unit
 ) {
@@ -81,6 +69,7 @@ internal fun RoomDetailScreen(
         .collectAsState(initial = emptyList())
     var roomMembers by remember(room.id) { mutableStateOf(emptyList<RoomMember>()) }
     var joinRequests by remember(room.id) { mutableStateOf(emptyList<com.example.musamer.domain.model.RoomInvitation>()) }
+    var showMembersSheet by remember(room.id) { mutableStateOf(false) }
     var showInviteDialog by remember(room.id) { mutableStateOf(false) }
     var inviteUsername by remember(room.id) { mutableStateOf("") }
     var invitePermissions by remember(room.id) { mutableStateOf(RoomPermissions.NONE) }
@@ -149,17 +138,13 @@ internal fun RoomDetailScreen(
         }
     }
 
-    val lastOpenedBook = books.firstOrNull { it.id == lastOpenedBookId }
-        ?: books.firstOrNull { it.documentUri == lastOpenedDocumentUri }
+    val progressByBook = library.associateBy(BookWithProgress::bookId)
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             AppTopBar(
                 title = room.name,
-                logoSize = 28.dp,
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -169,7 +154,7 @@ internal fun RoomDetailScreen(
                     }
                 },
                 actions = {
-                    if (room.canManage && room.isCreator) {
+                    if (!room.isShared || room.isCreator) {
                         IconButton(
                             onClick = {
                                 roomNameDraft = room.name
@@ -193,10 +178,8 @@ internal fun RoomDetailScreen(
             if ((!room.isShared || room.canAddBooks) && (!room.isShared || books.size < RoomRepository.MAX_BOOKS_PER_ROOM)) {
                 ExtendedFloatingActionButton(
                     onClick = { if (!isUploading) picker.launch(arrayOf("application/pdf")) },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    icon = { if (isUploading) CircularProgressIndicator(Modifier.size(24.dp)) else Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = { if (isUploading) Text("Uploading PDF... ${ (uploadProgress * 100).toInt() }%") else Text("Add PDF") }
+                    icon = { if (isUploading) CircularProgressIndicator(Modifier.size(24.dp)) else Icon(painterResource(R.drawable.ic_add), contentDescription = "Add PDF") },
+                    text = { if (isUploading) Text("Uploading ${(uploadProgress * 100).toInt()}%") else Text("Add PDF") }
                 )
             }
         }
@@ -204,290 +187,113 @@ internal fun RoomDetailScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(GroupedRowGap)
         ) {
-            item(key = "room_id_card") {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = if (room.isShared) "Shared room code" else "Room code",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = room.code,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = FontFamily.Monospace
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+            item(key = "room_access") {
+                RoomAccessCard(
+                    room = room,
+                    members = roomMembers,
+                    onOpenMembers = { showMembersSheet = true },
+                    onCopyCode = { copyRoomCode(context, room.code) }
+                )
+            }
+
+            if (joinRequests.isNotEmpty()) {
+                item(key = "requests_header") { SectionHeader("Requests to join") }
+                items(joinRequests, key = { "request_${it.id}" }) { request ->
+                    InvitationCard(request, onRespond = { accept ->
+                        runRoomAction("The request could not be updated.") {
+                            repository.respondToRoomInvitation(request.id, accept)
+                            refreshRoomAccess()
                         }
-                        IconButton(
-                            onClick = { copyRoomCode(context, room.code) },
-                            modifier = Modifier.semantics { contentDescription = "Copy room code" }
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_copy),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    })
                 }
             }
 
-            if (room.isShared) {
-                item(key = "room_members_card") {
-                    AppCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Members",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (room.canManage) {
-                                    TextButton(onClick = {
-                                        inviteUsername = ""
-                                        invitePermissions = RoomPermissions.NONE
-                                        inviteError = null
-                                        showInviteDialog = true
-                                    }) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_add),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Add Member")
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        runRoomAction("Room members could not be refreshed.") {
-                                            refreshRoomAccess()
-                                        }
-                                    },
-                                    modifier = Modifier.semantics { contentDescription = "Refresh members" }
-                                ) {
+            if (books.isEmpty()) {
+                item(key = "empty_books") {
+                    EmptyStateCard(
+                        title = "Your bookshelf is waiting",
+                        body = if (!room.isShared || room.canAddBooks) {
+                            "Tap Add PDF to build this room's library."
+                        } else {
+                            "Only the room creator, or a member with the add PDF permission, can add PDFs."
+                        },
+                        modifier = Modifier.padding(top = 16.dp)
+                    )
+                }
+            } else {
+                item(key = "books_header") {
+                    SectionHeader(
+                        if (room.isShared) {
+                            "Books · ${books.size} of ${RoomRepository.MAX_BOOKS_PER_ROOM}"
+                        } else {
+                            "Books · ${books.size}"
+                        }
+                    )
+                }
+                itemsIndexed(books, key = { _, book -> book.id }) { index, book ->
+                    val reading = progressByBook[book.id]
+                    BookRow(
+                        index = index,
+                        count = books.size,
+                        title = book.title,
+                        documentUri = book.documentUri,
+                        supporting = reading?.pageLabel,
+                        progress = reading?.progressFraction,
+                        onClick = { onOpenBook(book) },
+                        trailing = if (book.canRemove) {
+                            {
+                                IconButton(onClick = { bookToRemove = book }) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_sync),
-                                        contentDescription = null,
+                                        painter = painterResource(R.drawable.ic_delete),
+                                        contentDescription = "Remove ${book.title}",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            roomMembers.forEach { member ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(member.displayName, style = MaterialTheme.typography.bodyMedium)
-                                        Text(
-                                            text = "@${member.username}" +
-                                                if (member.isCreator) " · Creator" else "",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (room.canManage && !member.isCreator) {
-                                        TextButton(onClick = { memberToEdit = member }) {
-                                            Text("Permissions")
-                                        }
-                                        TextButton(onClick = {
-                                            runRoomAction("The member could not be removed.") {
-                                                repository.removeRoomMember(room.id, member.userId)
-                                                refreshRoomAccess()
-                                            }
-                                        }) { Text("Remove") }
-                                    }
-                                }
-                            }
-                            joinRequests.forEach { invitation ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "@${invitation.otherUsername} requested to join",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(onClick = {
-                                        runRoomAction("The request could not be accepted.") {
-                                            repository.respondToRoomInvitation(invitation.id, true)
-                                            refreshRoomAccess()
-                                        }
-                                    }) { Text("Accept") }
-                                    TextButton(onClick = {
-                                        runRoomAction("The request could not be declined.") {
-                                            repository.respondToRoomInvitation(invitation.id, false)
-                                            refreshRoomAccess()
-                                        }
-                                    }) { Text("Decline") }
-                                }
-                            }
+                        } else {
+                            null
                         }
-                    }
-                }
-            }
-
-            if (lastOpenedBook != null) {
-                item(key = "resume_card") {
-                    Surface(
-                        onClick = { onOpenBook(lastOpenedBook) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "Continue reading",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = lastOpenedBook.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_forward),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "books_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Books",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = books.size.toString(),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
 
             if (room.isShared && books.size >= RoomRepository.MAX_BOOKS_PER_ROOM) {
                 item(key = "book_limit_notice") {
                     Text(
-                        text = RoomRepository.roomBookLimitMessage(),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        text = "This room is full. Remove a book to add another.",
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-
-            if (books.isEmpty()) {
-                item(key = "empty_books") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = "Your bookshelf is waiting",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (!room.isShared || room.canAddBooks) {
-                                    "Tap Add PDF to build this room's library."
-                                } else {
-                                    "Only the room creator, or a member with the add PDF permission, can add PDFs."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(books, key = ReadingBook::id) { book ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { onOpenBook(book) }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BookCoverImage(
-                                documentUri = book.documentUri,
-                                fallbackLetter = book.title.firstOrNull()?.uppercase() ?: "P",
-                                modifier = Modifier.size(width = 48.dp, height = 64.dp),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(
-                                    text = book.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (book.canRemove) {
-                                IconButton(
-                                    onClick = { bookToRemove = book },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Remove ${book.title}"
-                                    }
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_delete),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
+    }
+
+    if (showMembersSheet) {
+        RoomMembersSheet(
+            members = roomMembers,
+            canManage = room.canManage,
+            onInvite = {
+                inviteUsername = ""
+                invitePermissions = RoomPermissions.NONE
+                inviteError = null
+                showInviteDialog = true
+            },
+            onRefresh = {
+                runRoomAction("Room members could not be refreshed.") { refreshRoomAccess() }
+            },
+            onEditPermissions = { memberToEdit = it },
+            onRemove = { member ->
+                runRoomAction("The member could not be removed.") {
+                    repository.removeRoomMember(room.id, member.userId)
+                    refreshRoomAccess()
+                }
+            },
+            onDismiss = { showMembersSheet = false }
+        )
     }
 
     if (showRenameDialog) {
@@ -586,4 +392,4 @@ private fun documentDisplayName(context: Context, uri: Uri): String =
         null
     )?.use { cursor ->
         if (cursor.moveToFirst()) cursor.getString(0) else null
-    } ?: "PDF"
+    }?.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "") ?: "PDF"

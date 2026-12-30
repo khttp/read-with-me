@@ -1,12 +1,12 @@
 package com.example.musamer.ui.rooms
 
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -24,18 +24,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import android.widget.Toast
-import android.util.Log
 import com.example.musamer.BuildConfig
 import com.example.musamer.R
+import com.example.musamer.domain.model.BookWithProgress
+import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.RoomCodeJoinResult
-import com.example.musamer.ui.auth.ResetPasswordScreen
-import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.domain.repository.RoomRepository
+import com.example.musamer.ui.auth.ResetPasswordScreen
 import com.example.musamer.ui.components.AppTopBar
-import com.example.musamer.ui.theme.ThemeToggleButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -57,8 +55,6 @@ fun HomeScreen(
     profile: UserProfile? = null,
     guestMode: Boolean = false,
     sharedRoomsEnabled: Boolean = !guestMode,
-    darkTheme: Boolean = false,
-    onToggleTheme: () -> Unit = {},
     onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
     onUpdateUsername: (suspend (String) -> Unit)? = null,
@@ -75,8 +71,6 @@ fun HomeScreen(
 
     if (showChangePassword && onChangePassword != null) {
         ResetPasswordScreen(
-            darkTheme = darkTheme,
-            onToggleTheme = onToggleTheme,
             onSetPassword = onChangePassword,
             onDone = {
                 showChangePassword = false
@@ -91,6 +85,12 @@ fun HomeScreen(
 
     val rooms by remember(repository) { repository.observeRooms() }
         .collectAsState(initial = emptyList())
+    val library by remember(repository) { repository.observeAllBooksWithProgress() }
+        .collectAsState(initial = emptyList())
+    // Device books are always known. Cloud books are known after the first refresh.
+    var libraryLoaded by remember(repository) { mutableStateOf(!sharedRoomsEnabled) }
+    val canJoinRooms = sharedRoomsEnabled && !guestMode
+    var showNewRoomSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var showCreateDialog by remember { mutableStateOf(false) }
     var roomName by remember { mutableStateOf("") }
@@ -120,7 +120,23 @@ fun HomeScreen(
                         null
                     }
                 }
+                val books = async {
+                    // Only the book counts and the "Continue reading" card need this list.
+                    // The Library tab reports its own loading errors.
+                    if (tab != HomeTab.ROOMS) return@async
+                    try {
+                        repository.refreshLibrary()
+                        libraryLoaded = true
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        if (BuildConfig.DEBUG) {
+                            Log.e(HOME_SCREEN_LOG_TAG, "Library refresh failed", error)
+                        }
+                    }
+                }
                 repository.refresh()
+                books.await()
                 invitations.await()?.let { pendingRoomInvitations = it }
             }
         } catch (error: Exception) {
@@ -154,13 +170,18 @@ fun HomeScreen(
         }
     }
 
+    val openJoinRoom = {
+        roomCode = ""
+        joinError = null
+        showJoinDialog = true
+    }
+
     val selectedRoom = rooms.firstOrNull { it.id == selectedRoomId }
     if (selectedRoom != null) {
         RoomDetailScreen(
             room = selectedRoom,
             repository = repository,
-            lastOpenedBookId = lastOpenedBookId,
-            lastOpenedDocumentUri = lastOpenedDocumentUri,
+            library = library,
             onBack = { onSelectedRoomIdChange(null) },
             onOpenBook = onOpenBook
         )
@@ -169,20 +190,11 @@ fun HomeScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            AppTopBar(
-                title = tab.pageTitle,
-                actions = {
-                    ThemeToggleButton(darkTheme = darkTheme, onToggle = onToggleTheme)
-                }
-            )
+            AppTopBar(title = tab.pageTitle)
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            ) {
+            NavigationBar {
                 HomeTab.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = tab == entry,
@@ -190,7 +202,7 @@ fun HomeScreen(
                         icon = {
                             Icon(
                                 painterResource(entry.iconRes),
-                                contentDescription = entry.label
+                                contentDescription = null
                             )
                         },
                         label = { Text(entry.label) }
@@ -199,23 +211,15 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            if (tab == HomeTab.ROOMS) {
+            // The empty state has its own buttons.
+            if (tab == HomeTab.ROOMS && rooms.isNotEmpty()) {
                 ExtendedFloatingActionButton(
-                    onClick = {
-                        if (sharedRoomsEnabled && !guestMode) {
-                            roomCode = ""
-                            joinError = null
-                            showJoinDialog = true
-                        } else {
-                            openCreateRoom()
-                        }
+                    onClick = { if (canJoinRooms) showNewRoomSheet = true else openCreateRoom() },
+                    // The button hides its text from screen readers, so the icon has the label.
+                    icon = {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = "New room")
                     },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = {
-                        Text(if (sharedRoomsEnabled && !guestMode) "Join room" else "Create room")
-                    }
+                    text = { Text("New room") }
                 )
             }
         }
@@ -223,9 +227,17 @@ fun HomeScreen(
         when (tab) {
             HomeTab.ROOMS -> RoomsTabContent(
                 rooms = rooms,
+                bookCounts = library
+                    .takeIf { libraryLoaded && it.none { book -> book.roomId.isEmpty() } }
+                    ?.groupingBy(BookWithProgress::roomId)
+                    ?.eachCount(),
+                continueReading = library.firstOrNull { it.bookId == lastOpenedBookId }
+                    ?: library.firstOrNull { it.documentUri == lastOpenedDocumentUri },
                 innerPadding = innerPadding,
                 onRoomClick = { onSelectedRoomIdChange(it) },
+                onOpenBook = { onOpenBook(it.toReadingBook()) },
                 onCreateRoom = openCreateRoom,
+                onJoinRoom = if (canJoinRooms) openJoinRoom else null,
                 pendingInvitations = pendingRoomInvitations,
                 onRespondToInvitation = { invitationId, accept ->
                     scope.launch {
@@ -251,8 +263,9 @@ fun HomeScreen(
             )
             HomeTab.LIBRARY -> LibraryScreen(
                 repository = repository,
+                allBooks = library,
                 innerPadding = innerPadding,
-                onOpenBook = onOpenBook
+                onOpenBook = { onOpenBook(it.toReadingBook()) }
             )
             HomeTab.PROFILE -> ProfileTabContent(
                 profile = profile,
@@ -332,6 +345,20 @@ fun HomeScreen(
         )
     }
 
+    if (showNewRoomSheet) {
+        NewRoomSheet(
+            onCreate = {
+                showNewRoomSheet = false
+                openCreateRoom()
+            },
+            onJoin = {
+                showNewRoomSheet = false
+                openJoinRoom()
+            },
+            onDismiss = { showNewRoomSheet = false }
+        )
+    }
+
     if (showJoinDialog) {
         JoinRoomDialog(
             roomCode = roomCode,
@@ -347,7 +374,7 @@ fun HomeScreen(
                         }
                         when (val result = repository.joinRoomByCode(code)) {
                             is RoomCodeJoinResult.Joined -> {
-                                                                 onSelectedRoomIdChange(result.room.id)
+                                onSelectedRoomIdChange(result.room.id)
                                 showJoinDialog = false
                             }
                             is RoomCodeJoinResult.ApprovalRequested -> {
@@ -367,10 +394,6 @@ fun HomeScreen(
                         }
                     }
                 }
-            },
-            onCreateNewRoom = {
-                showJoinDialog = false
-                openCreateRoom()
             },
             onDismiss = { showJoinDialog = false }
         )
@@ -422,7 +445,3 @@ private fun profileUpdateError(error: Exception): String {
         error.message ?: "Could not update profile."
     }
 }
-
-// ---------------------------------------------------------------------------
-// Rooms tab
-// ---------------------------------------------------------------------------

@@ -18,7 +18,10 @@ captures/
 *.jks
 *.keystore
 keystore.properties
+# The debug key is public on purpose: it only signs debug builds.
+!/config/debug.keystore
 
 # Generated Android install packages
 *.apk
 *.aab
+/dist/

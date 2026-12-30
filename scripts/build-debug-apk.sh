@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
+# Builds the debug app and copies the APK to dist/.
 set -euo pipefail
 
-PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILT_APK="$PROJECT_ROOT/app/build/outputs/apk/debug/app-debug.apk"
-DOWNLOAD_APK="$PROJECT_ROOT/dist/Musamer-v01.apk"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+APK="$ROOT/dist/Musamer-debug.apk"
 
-"$PROJECT_ROOT/gradlew" -p "$PROJECT_ROOT" :app:assembleDebug
-
-if [[ ! -f "$BUILT_APK" ]]; then
-    echo "Build finished without producing $BUILT_APK" >&2
-    exit 1
-fi
-
-mkdir -p "$PROJECT_ROOT/dist"
-cp "$BUILT_APK" "$DOWNLOAD_APK"
-echo "Installable APK: $DOWNLOAD_APK"
+"$ROOT/gradlew" -p "$ROOT" :app:assembleDebug
+mkdir -p "$ROOT/dist"
+cp "$ROOT/app/build/outputs/apk/debug/app-debug.apk" "$APK"
+echo "Installable APK: $APK"

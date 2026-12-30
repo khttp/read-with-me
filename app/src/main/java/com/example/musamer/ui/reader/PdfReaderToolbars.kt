@@ -11,38 +11,37 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.musamer.R
-import com.example.musamer.ui.components.AppBrandNameText
-import com.example.musamer.ui.components.AppLogo
 
 @Composable
 internal fun ReaderTopBar(
@@ -50,11 +49,9 @@ internal fun ReaderTopBar(
     pageNumber: Int,
     pageCount: Int,
     showAnnotations: Boolean,
-    canEdit: Boolean,
     onToggleAnnotations: () -> Unit,
     onOpenHome: () -> Unit,
-    onAddComment: () -> Unit,
-    onToggleDrawing: () -> Unit
+    onAddComment: () -> Unit
 ) {
     val annotationVisibilityDescription = stringResource(
         if (showAnnotations) R.string.hide_annotations else R.string.show_annotations
@@ -68,11 +65,10 @@ internal fun ReaderTopBar(
         leadingContent = {
             IconButton(
                 onClick = onOpenHome,
-                modifier = Modifier.semantics { contentDescription = "Open home screen" }
+                modifier = Modifier.semantics { contentDescription = "Close book" }
             ) {
-                Icon(painterResource(R.drawable.ic_home), contentDescription = null)
+                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
             }
-            AppLogo(Modifier.size(28.dp))
         },
         titlePadding = PaddingValues(horizontal = 4.dp),
         trailingContent = {
@@ -97,20 +93,6 @@ internal fun ReaderTopBar(
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
-            if (canEdit) {
-                IconButton(
-                    onClick = onToggleDrawing,
-                    modifier = Modifier.semantics {
-                        contentDescription = "Open pen and highlighter tools"
-                    }
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_draw),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
         }
     )
 }
@@ -119,80 +101,76 @@ internal fun ReaderTopBar(
 internal fun ReaderBottomBar(
     pageNumber: Int,
     pageCount: Int,
+    canDraw: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     zoom: Int,
     onZoomOut: () -> Unit,
     onZoomIn: () -> Unit,
-    onResetZoom: () -> Unit = {},
-    onGoToPage: () -> Unit = {}
+    onResetZoom: () -> Unit,
+    onGoToPage: () -> Unit,
+    onStartDrawing: () -> Unit
 ) {
-    ReaderFloatingPill(shape = CircleShape) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onPrevious,
-                    enabled = pageNumber > 0,
-                    modifier = Modifier.semantics { contentDescription = "Previous page" }
-                ) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (zoom != 100) {
+            Surface(
+                onClick = onResetZoom,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shadowElevation = 3.dp,
+                modifier = Modifier.semantics { contentDescription = "Reset zoom to 100%" }
+            ) {
+                Text(
+                    text = "$zoom% · Reset",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+        ReaderFloatingPill(shape = CircleShape) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onPrevious, enabled = pageNumber > 0) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Previous page")
                 }
                 Text(
                     text = "${pageNumber + 1} / ${pageCount.takeIf { it > 0 } ?: "…"}",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                     modifier = Modifier
-                        .clickable(onClick = onGoToPage)
-                        .padding(horizontal = 4.dp, vertical = 8.dp)
-                        .semantics { contentDescription = "Go to page" }
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = "Go to page", onClick = onGoToPage)
+                        .padding(vertical = 14.dp)
                 )
                 IconButton(
                     onClick = onNext,
-                    enabled = pageCount > 0 && pageNumber < pageCount - 1,
-                    modifier = Modifier.semantics { contentDescription = "Next page" }
+                    enabled = pageCount > 0 && pageNumber < pageCount - 1
                 ) {
-                    Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null)
+                    Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Next page")
                 }
-            }
-            VerticalDivider(
-                modifier = Modifier.height(24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onZoomOut, enabled = zoom > 50) {
                     Icon(painterResource(R.drawable.ic_zoom_out), contentDescription = "Zoom out")
                 }
-                // Tapping the percentage resets the zoom to 100%.
-                Surface(
-                    onClick = onResetZoom,
-                    shape = CircleShape,
-                    color = if (zoom == 100) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    contentColor = if (zoom == 100) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    },
-                    modifier = Modifier.semantics { contentDescription = "Reset zoom to 100%" }
-                ) {
-                    Text(
-                        text = "$zoom%",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
                 IconButton(onClick = onZoomIn, enabled = zoom < 250) {
                     Icon(painterResource(R.drawable.ic_zoom_in), contentDescription = "Zoom in")
+                }
+                if (canDraw) {
+                    FilledIconButton(
+                        onClick = onStartDrawing,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_draw),
+                            contentDescription = "Open pen and highlighter tools"
+                        )
+                    }
                 }
             }
         }
@@ -215,8 +193,6 @@ internal fun DrawingTopBar(
         pageCount = pageCount,
         rowPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         leadingContent = {
-            AppLogo(Modifier.size(28.dp))
-            Spacer(Modifier.width(8.dp))
         },
         titlePadding = PaddingValues(0.dp),
         trailingContent = {
@@ -355,39 +331,29 @@ private fun ReaderTopBarContainer(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(rowPadding),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                leadingContent()
-                Column(modifier = Modifier.weight(1f).padding(titlePadding)) {
-                    AppBrandNameText(
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Page ${pageNumber + 1} of ${pageCount.takeIf { it > 0 } ?: "…"}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                trailingContent()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(rowPadding),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            leadingContent()
+            Column(modifier = Modifier.weight(1f).padding(titlePadding)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Page ${pageNumber + 1} of ${pageCount.takeIf { it > 0 } ?: "…"}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            trailingContent()
         }
     }
 }
@@ -401,9 +367,7 @@ private fun ReaderFloatingPill(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         shape = shape,
         shadowElevation = 6.dp,
-        tonalElevation = 4.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         content = { Column(content = content) }
     )
 }

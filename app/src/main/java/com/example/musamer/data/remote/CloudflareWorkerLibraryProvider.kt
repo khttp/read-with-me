@@ -492,7 +492,11 @@ class CloudflareWorkerLibraryProvider(
                 roomName = book.getString("room_name"),
                 currentPage = null,
                 pageCount = null,
-                addedAt = parseCloudTimestamp(book.getString("created_at"))
+                addedAt = parseCloudTimestamp(book.getString("created_at")),
+                roomId = book.optString("room_id")
+                    .takeIf(String::isNotEmpty)
+                    ?.let { "${CombinedRoomRepository.SHARED_ID_PREFIX}$it" }
+                    .orEmpty()
             )
         }
 
@@ -712,7 +716,8 @@ class CloudflareWorkerLibraryProvider(
             roomName = rooms.value.firstOrNull { it.id == roomId }?.name.orEmpty(),
             currentPage = null,
             pageCount = null,
-            addedAt = addedAt
+            addedAt = addedAt,
+            roomId = roomId
         )
 
     private suspend fun requireToken(): String =

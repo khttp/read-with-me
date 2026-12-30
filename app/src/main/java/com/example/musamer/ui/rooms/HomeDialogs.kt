@@ -2,15 +2,22 @@ package com.example.musamer.ui.rooms
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.musamer.R
+import com.example.musamer.ui.components.GroupedRow
+import com.example.musamer.ui.components.GroupedRowGap
+import com.example.musamer.ui.components.RowIcon
 
 private val USERNAME_PATTERN = Regex("^[a-zA-Z0-9_]{3,24}$")
 
@@ -47,6 +54,39 @@ internal fun DeleteAccountDialog(
             }
         }
     )
+}
+
+/** Asks a signed-in user whether to create a room or join one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NewRoomSheet(
+    onCreate: () -> Unit,
+    onJoin: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(GroupedRowGap)
+        ) {
+            GroupedRow(
+                index = 0,
+                count = 2,
+                title = "Create a room",
+                supporting = "Start a new shared library",
+                onClick = onCreate,
+                leading = { RowIcon(R.drawable.ic_add) }
+            )
+            GroupedRow(
+                index = 1,
+                count = 2,
+                title = "Join with a code",
+                supporting = "Ask the owner to let you in",
+                onClick = onJoin,
+                leading = { RowIcon(R.drawable.ic_rooms) }
+            )
+        }
+    }
 }
 
 @Composable
@@ -97,7 +137,6 @@ internal fun JoinRoomDialog(
     joinError: String?,
     onRoomCodeChange: (String) -> Unit,
     onConfirm: () -> Unit,
-    onCreateNewRoom: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -132,10 +171,7 @@ internal fun JoinRoomDialog(
             }
         },
         dismissButton = {
-            Row {
-                TextButton(onClick = onCreateNewRoom) { Text("Create new room") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

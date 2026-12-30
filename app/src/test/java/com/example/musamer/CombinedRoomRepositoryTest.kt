@@ -107,7 +107,8 @@ class CombinedRoomRepositoryTest {
         override suspend fun addBook(
             roomId: String,
             title: String,
-            documentUri: String
+            documentUri: String,
+            onProgress: (Float) -> Unit
         ): ReadingBook = error("Unused in test")
         override suspend fun removeBook(bookId: String) = Unit
         override fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>> = flowOf(books)

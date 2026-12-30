@@ -11,12 +11,14 @@ import com.example.musamer.R
 
 @Composable
 fun ThemeToggleButton(
-    darkTheme: Boolean,
-    onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appearance = LocalAppearance.current
+    val darkTheme = appearance.isDark
     IconButton(
-        onClick = onToggle,
+        onClick = {
+            appearance.selectThemeMode(if (darkTheme) ThemeMode.LIGHT else ThemeMode.DARK)
+        },
         modifier = modifier.semantics {
             contentDescription = if (darkTheme) "Switch to light mode" else "Switch to dark mode"
         }
